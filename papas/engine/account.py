@@ -191,12 +191,16 @@ class Account:
                 out.append(OrderIntent(day, "buy_loc", s.number, qty, limit, purpose=p.purpose))
         return out
 
-    def after_close(self, day: date, close) -> list[OrderIntent]:
+    def after_close(self, day: date, close, check_missed: bool = True) -> list[OrderIntent]:
         """Update stages after the day's fills; returns ladder orders for the next session."""
         out: list[OrderIntent] = []
         nxt = next_trading_day(day)
         close = D(close)
         for s in self.stages:
+            if check_missed and s.status == StageStatus.SELLING and day in s.sell_days:
+                last = max(s.sell_days)
+                if s.reschedule_missed(day, next_trading_day(last)):
+                    self._note(day, f"MISSED sell stage {s.number}: window now ends {max(s.sell_days)}")
             if s.status == StageStatus.SELLING and s.sells_complete():
                 s.build_ladder()
                 self.ladder_from[s.number] = nxt

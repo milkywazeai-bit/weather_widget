@@ -79,6 +79,18 @@ class Stage:
     def avg_sell(self) -> Decimal | None:
         return self.proceeds / self.sold_qty if self.sold_qty else None
 
+    def reschedule_missed(self, day: date, next_day: date) -> bool:
+        """A sell day passed without a fill (skipped approval, rejected order...): move it to the end."""
+        if self.status != StageStatus.SELLING or day not in self.sell_days:
+            return False
+        if any(f.kind == "sell" and f.day == day for f in self.fills):
+            return False
+        self.sell_days.remove(day)
+        last = max([next_day] + self.sell_days)
+        self.sell_days.append(last if last not in self.sell_days else next_day)
+        self.sell_days.sort()
+        return True
+
     def sells_complete(self) -> bool:
         return all(any(f.kind == "sell" and f.day == d for f in self.fills) for d in self.sell_days)
 

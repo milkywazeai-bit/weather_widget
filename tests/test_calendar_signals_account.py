@@ -133,3 +133,26 @@ def test_replay_runs_a_whole_cycle():
     assert pos["cash"] >= 0
     assert pos["shares"] > 1000          # windmill should add shares in a falling market
     assert all(s.cash_left >= 0 for s in acct.stages)
+
+
+def test_missed_sell_day_extends_window():
+    a = Account("A", holdings=1600)
+    a.on_week_close(date(2026, 10, 16), Verdict.ENTER)
+    d1 = date(2026, 10, 19)
+    a.plan_day(d1, 100)                  # order planned but never filled (e.g. not approved)
+    a.after_close(d1, 99)
+    st = a.stage(1)
+    assert st.sell_days[0] == date(2026, 10, 20) and st.sell_days[-1] == date(2026, 10, 26)
+    assert len(st.sell_days) == 5
+
+
+def test_state_roundtrip(tmp_path):
+    from papas.engine.store import account_from_dict, account_to_dict, load_json, save_json
+    daily = synthetic_path()
+    weeks = to_weekly(daily)
+    acct = Account("A", holdings=1000)
+    replay(acct, daily[:300], weeks, weeks)
+    save_json(tmp_path / "s.json", account_to_dict(acct))
+    back = account_from_dict(load_json(tmp_path / "s.json"))
+    assert account_to_dict(back) == account_to_dict(acct)
+    assert back.position() == acct.position()
