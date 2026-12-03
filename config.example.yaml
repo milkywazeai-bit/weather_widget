@@ -1,0 +1,29 @@
+# 복사해서 config.yaml 로 사용하세요.
+symbol: SOXL            # 풍차를 돌릴 종목
+exchange: AMEX          # SOXL 거래소 (NASDAQ / NYSE / AMEX)
+signal_symbol: SOXX     # 주봉 신호를 같이 볼 기초 지수 ETF
+signal_market: OQ       # SOXX = 나스닥(OQ)
+policy: soxx            # soxx: SOXX 판정을 따름 / both: 둘 다 같을 때만 / either: 먼저 나온 쪽
+
+web:
+  enabled: true
+  bind: 0.0.0.0
+  port: 8090            # 접속: http://서버IP:8090  (아이디 papas, 비밀번호 .env DASH_PASSWORD)
+
+# 앱키 1개 = 계좌 1개. 계좌마다 .env 에 {key_env}_APP_KEY / _APP_SECRET.
+# mode: paper(모의) / semi(반자동, 매일 승인) / auto(자동). 텔레그램 ⚙️ 모드에서도 바꿀 수 있음.
+accounts:
+  - name: 풍차1
+    key_env: PAPAS_ACC1
+    mode: paper
+    paper_holdings: 1000  # 모의 모드에서 가정할 SOXL 보유 수량 (실전은 잔고에서 읽음)
+    late_entry: false     # true 면 1회차부터 2.5% 간격 (하락이 많이 진행된 뒤 늦게 들어갈 때)
+    fast_fill: true       # 사다리 가격이 전일 종가보다 높으면 다음 날 전일 종가 지정가로 매수
+  - name: 풍차2
+    key_env: PAPAS_ACC2
+    mode: paper
+    paper_holdings: 1000
+  - name: 풍차3
+    key_env: PAPAS_ACC3
+    mode: paper
+    paper_holdings: 1000

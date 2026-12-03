@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>파파스 풍차</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--muted:#687083;--line:#e3e6ec;--accent:#2f6fde;--up:#c0392b;--down:#1f6fd1;--ok:#1e8e3e;--warn:#b26a00}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e6e9ef;--muted:#9aa3b5;--line:#2b3240;--accent:#6ea0ff;--up:#ff7b6b;--down:#6ea8ff;--ok:#5cc779;--warn:#f0b351}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+header{padding:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}
+h1{font-size:18px;margin:0}
+main{padding:0 16px 32px;max-width:1100px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.card{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h2{font-size:15px;margin:0 0 8px}
+.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px}
+td.w{white-space:normal;text-align:left;min-width:180px}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px}
+.kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+th{color:var(--muted);font-weight:500;font-size:12px}
+.pos{color:var(--ok)}.neg{color:var(--up)}
+.halt{color:var(--up);font-weight:600}
+svg{width:100%;height:180px}
+select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌀 파파스법 7.0 풍차</h1>
+  <span class="muted" id="saved"></span>
+</header>
+<main>
+  <section class="card" id="signal"></section>
+  <section class="grid" id="accounts"></section>
+  <section class="card"><h2>회차</h2><div class="scroll" id="stages"></div></section>
+  <section class="card"><h2>주봉 판정 기록 (SOXX)</h2><div id="chart"></div><div class="scroll" id="signals"></div></section>
+  <section class="card"><h2>주문 장부 <select id="acctSel"></select></h2><div class="scroll" id="orders"></div></section>
+  <section class="card"><h2>최근 기록</h2><div class="scroll" id="events"></div></section>
+</main>
+<script>
+const PHASE={idle:"대기",running:"풍차 도는 중",paused:"5주선 위·새 회차 멈춤",exiting:"종료 매수 중",ended:"끝남"};
+const MODE={paper:"🧪 모의",semi:"✋ 반자동",auto:"🤖 자동"};
+const VERD={none:"신호 없음",enter:"진입",run:"계속(5주선 아래)",hold:"유지",pause:"멈춤(5주선 위)",exit:"종료(30주선 돌파)"};
+const ST={selling:"매도 중",buying:"재매수 대기",done:"완료",closed:"종료"};
+const KIND={sell_moc:"MOC 매도",buy_loc:"LOC 매수",buy_limit_gtc:"지정가(기간잔량)",buy_limit_fast:"지정가(당일)"};
+const $=id=>document.getElementById(id);
+const n=x=>Number(x||0);
+const usd=x=>"$"+n(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function stageCalc(s){
+  let sq=0,sa=0,bq=0,ba=0;
+  for(const f of s.fills){if(f.kind==="sell"){sq+=f.qty;sa+=f.qty*n(f.price)}else{bq+=f.qty;ba+=f.qty*n(f.price)}}
+  const avg=sq?sa/sq:0, profit=s.fills.filter(f=>f.kind!=="sell").reduce((a,f)=>a+(avg-n(f.price))*f.qty,0);
+  return {sq,sa,bq,ba,avg,cash:sa-ba,profit,filled:s.slots.filter(x=>x.filled>=x.qty).length};
+}
+function render(d){
+  const st=d.state||{}; const accts=st.accounts||{};
+  $("saved").textContent=(st.halted?"⛔ 비상정지 · ":"")+"갱신 "+(st.saved_at||"").slice(0,16).replace("T"," ")+" ET";
+  if(st.halted)$("saved").className="halt";
+  const sig=(st.signals||[]).slice(-1)[0];
+  $("signal").innerHTML=sig?`<h2>최근 주봉 ${esc(sig.week)}</h2>
+   <div class="scroll"><table><tr><th>종목</th><th>시가</th><th>종가</th><th>5주선</th><th>30주선</th></tr>
+   ${["soxx","soxl"].map(k=>`<tr><td>${k.toUpperCase()}</td><td>${esc(sig[k].open)}</td><td>${esc(sig[k].close)}</td><td>${esc(sig[k].sma5)}</td><td>${esc(sig[k].sma30)}</td></tr>`).join("")}</table></div>
+   <p class="muted">${Object.entries(sig.verdicts||{}).map(([a,v])=>`${esc(a)}: ${esc(VERD[v.verdict]||v.verdict)}${v.disagree?" ⚠️ SOXX·SOXL 다름":""}`).join(" · ")}</p>`
+   :`<h2>주봉 판정</h2><p class="muted">아직 기록이 없어요 (토요일 아침에 판정)</p>`;
+  let cards="",rows="";
+  for(const [name,a] of Object.entries(accts)){
+    const e=a.engine; let sold=0,bought=0,cash=0,profit=0;
+    for(const s of e.stages){const c=stageCalc(s);sold+=c.sq;bought+=c.bq;cash+=c.cash;profit+=c.profit;
+      rows+=`<tr><td class="l">${esc(name)}</td><td>${s.number}</td><td class="l">${ST[s.status]||s.status}</td><td>${(n(s.interval)*100).toFixed(1)}%</td>
+      <td>${c.sq}</td><td>${c.avg?c.avg.toFixed(2):"-"}</td><td>${c.bq}</td><td>${c.filled}/5</td><td>${usd(c.cash)}</td>
+      <td class="${c.profit>=0?"pos":"neg"}">${usd(c.profit)}</td><td class="l">${s.slots.map(x=>`${x.price}${x.filled>=x.qty?"✔":""}`).join(" ")}</td></tr>`;}
+    const shares=e.holdings-sold+bought;
+    cards+=`<div class="card"><h2>${esc(name)} <span class="tag">${MODE[a.mode]||a.mode}</span></h2>
+      <div>${PHASE[e.phase]||e.phase}</div>
+      <div class="kpis"><div class="kpi"><span class="muted">주식 수</span><b>${shares.toLocaleString()}</b><span class="${shares-e.holdings>=0?"pos":"neg"}">${shares-e.holdings>=0?"+":""}${shares-e.holdings}</span></div>
+      <div class="kpi"><span class="muted">풍차 현금</span><b>${usd(cash)}</b></div>
+      <div class="kpi"><span class="muted">재매수 이익</span><b class="${profit>=0?"pos":"neg"}">${usd(profit)}</b></div></div>
+      <div class="muted">시작 보유 ${e.holdings.toLocaleString()}주 · 회차 ${e.stages.length}개${e.pending_starts.length?" · 예정 "+e.pending_starts.map(p=>p[0].slice(5)+" "+p[1]+"주").join(", "):""}</div></div>`;
+  }
+  $("accounts").innerHTML=cards||`<div class="card muted">계좌 없음</div>`;
+  $("stages").innerHTML=rows?`<table><tr><th>계좌</th><th>회차</th><th class="l">상태</th><th>간격</th><th>매도</th><th>평균</th><th>재매수</th><th>사다리</th><th>남은 현금</th><th>이익</th><th class="l">매수 가격</th></tr>${rows}</table>`:`<p class="muted">아직 회차가 없어요</p>`;
+  // signals table + chart
+  const sigs=(st.signals||[]).slice(-60);
+  $("signals").innerHTML=sigs.length?`<table><tr><th>주</th><th>SOXX 종가</th><th>5주선</th><th>30주선</th><th class="l">판정</th></tr>${sigs.slice().reverse().slice(0,20).map(s=>`<tr><td>${esc(s.week)}</td><td>${esc(s.soxx.close)}</td><td>${esc(s.soxx.sma5)}</td><td>${esc(s.soxx.sma30)}</td><td class="l">${esc(VERD[Object.values(s.verdicts||{}).map(v=>v.verdict)[0]]||"")}</td></tr>`).join("")}</table>`:"";
+  $("chart").innerHTML=chart(sigs);
+  // orders
+  const sel=$("acctSel"); const names=Object.keys(accts);
+  if(sel.options.length!==names.length){sel.innerHTML=names.map(x=>`<option>${esc(x)}</option>`).join("")}
+  const book=((accts[sel.value]||{}).book||[]).slice(-40).reverse();
+  $("orders").innerHTML=book.length?`<table><tr><th>#</th><th>날짜</th><th>회차</th><th class="l">종류</th><th>수량</th><th>가격</th><th>체결</th><th class="l">상태</th><th class="l">메모</th></tr>${book.map(o=>`<tr><td>${o.id}</td><td>${esc(o.day)}</td><td>${o.stage}${o.slot?"-"+o.slot:""}</td><td class="l">${KIND[o.kind]||o.kind} ${o.purpose==="ladder"?"":esc(o.purpose)}</td><td>${o.qty}</td><td>${o.limit??"MOC"}</td><td>${o.filled}</td><td class="l">${esc(o.status)}</td><td class="l">${esc(o.msg).slice(0,40)}</td></tr>`).join("")}</table>`:`<p class="muted">주문 없음</p>`;
+  $("events").innerHTML=(d.events||[]).length?`<table>${d.events.slice(0,60).map(e=>`<tr><td>${esc(e.t.slice(5,16).replace("T"," "))}</td><td class="l">${esc(e.account)}</td><td class="w">${esc(e.text)}</td></tr>`).join("")}</table>`:`<p class="muted">기록 없음</p>`;
+}
+function chart(sigs){
+  const pts=sigs.filter(s=>s.soxx&&s.soxx.sma30);
+  if(pts.length<2)return"";
+  const W=600,H=180,P=24, keys=[["close","var(--fg)"],["sma5","var(--warn)"],["sma30","var(--accent)"]];
+  const vals=pts.flatMap(s=>keys.map(([k])=>n(s.soxx[k])));
+  const lo=Math.min(...vals),hi=Math.max(...vals);
+  const x=i=>P+i*(W-2*P)/(pts.length-1), y=v=>H-P-(v-lo)*(H-2*P)/((hi-lo)||1);
+  const lines=keys.map(([k,c])=>`<polyline fill="none" stroke="${c}" stroke-width="${k==="close"?2:1.5}" points="${pts.map((s,i)=>x(i)+","+y(n(s.soxx[k]))).join(" ")}"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="SOXX 주봉 종가와 이동평균">${lines}
+   <text x="${P}" y="14" font-size="11" fill="var(--muted)">종가 ━ 5주선 <tspan fill="var(--warn)">━</tspan> 30주선 <tspan fill="var(--accent)">━</tspan></text></svg>`;
+}
+let last=null;
+async function load(){try{const r=await fetch("/api/state",{cache:"no-store"});last=await r.json();render(last)}catch(e){$("saved").textContent="불러오기 실패"}}
+$("acctSel").onchange=()=>last&&render(last);
+load();setInterval(load,60000);
+</script>
+</body>
+</html>

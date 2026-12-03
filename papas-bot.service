@@ -1,0 +1,16 @@
+# /etc/systemd/system/papas-bot.service
+[Unit]
+Description=Papas 7.0 windmill bot (Meritz, 3 accounts)
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/papas-bot
+ExecStart=/opt/papas-bot/.venv/bin/python -m papas.bot
+Environment=PYTHONUNBUFFERED=1
+Environment=PAPAS_HOME=/opt/papas-bot
+Restart=always
+RestartSec=10
+User=papas
+
+[Install]
+WantedBy=multi-user.target

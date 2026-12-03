@@ -5,3 +5,7 @@ __pycache__/
 *.secret
 service-account*.json
 .pytest_cache/
+config.yaml
+data/
+logs/
+.env
