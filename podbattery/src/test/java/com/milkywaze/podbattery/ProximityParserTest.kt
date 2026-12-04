@@ -114,6 +114,7 @@ class PodNamesTest {
         assertTrue(PodNames.looksLikePods("민수의 AirPods Pro"))
         assertTrue(PodNames.looksLikePods("Powerbeats Pro"))
         assertTrue(PodNames.looksLikePods("내 에어팟"))
+        assertTrue(PodNames.looksLikePods("요미아이팟💕"))
         assertFalse(PodNames.looksLikePods("Galaxy Buds2 Pro"))
         assertFalse(PodNames.looksLikePods(null))
     }

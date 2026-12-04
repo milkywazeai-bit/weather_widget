@@ -35,6 +35,19 @@ object PodScanner {
     /** Scan mode currently running, or null when not scanning. */
     private var activeMode: Int? = null
 
+    /** Diagnostics for the main screen: AirPods messages heard and the strongest recent signal. */
+    @Volatile var heard = 0
+        private set
+    @Volatile var strongestRssi = Int.MIN_VALUE
+        private set
+    @Volatile var strongestAt = 0L
+        private set
+    val scanning: Boolean get() = activeMode != null
+
+    /** Weakest signal accepted: lower when an audio device is connected (AirPods may be in a pocket away). */
+    fun minRssi(): Int =
+        if (PodState.snapshot.audioName != null) BeaconSelector.RSSI_CONNECTED else BeaconSelector.RSSI_NEARBY
+
     private val filters = listOf(
         ScanFilter.Builder()
             .setManufacturerData(
@@ -67,7 +80,7 @@ object PodScanner {
                 BluetoothAdapter.STATE_OFF -> {
                     activeMode = null // the system drops scans when Bluetooth goes off
                     selector.clear()
-                    PodState.update { it.copy(problem = PodState.Problem.BLUETOOTH_OFF, connectedName = null) }
+                    PodState.update { it.copy(problem = PodState.Problem.BLUETOOTH_OFF, connectedName = null, audioName = null) }
                 }
             }
         }
@@ -85,8 +98,10 @@ object PodScanner {
         val first = holders.isEmpty()
         holders[key] = foreground
         if (first) {
-            tracker = ConnectionTracker(app) { name ->
-                PodState.update { it.copy(connectedName = name) }
+            tracker = ConnectionTracker(app) { c ->
+                PodState.update {
+                    it.copy(connectedName = c?.name?.takeIf { c.looksLikePods }, audioName = c?.name)
+                }
                 restartScan()
             }.also { it.start() }
             ContextCompat.registerReceiver(
@@ -130,7 +145,7 @@ object PodScanner {
 
     private fun desiredMode(): Int = when {
         holders.values.any { it } -> ScanSettings.SCAN_MODE_LOW_LATENCY
-        PodState.snapshot.connectedName != null -> ScanSettings.SCAN_MODE_BALANCED
+        PodState.snapshot.audioName != null -> ScanSettings.SCAN_MODE_BALANCED
         else -> ScanSettings.SCAN_MODE_LOW_POWER
     }
 
@@ -178,10 +193,11 @@ object PodScanner {
         val data = result.scanRecord?.getManufacturerSpecificData(ProximityParser.APPLE_COMPANY_ID) ?: return
         val status = ProximityParser.parse(data) ?: return
         val now = System.currentTimeMillis()
-        val minRssi = if (PodState.snapshot.connectedName != null) {
-            BeaconSelector.RSSI_CONNECTED
-        } else {
-            BeaconSelector.RSSI_NEARBY
+        val minRssi = minRssi()
+        heard++
+        if (now - strongestAt > BeaconSelector.WINDOW_MS || result.rssi >= strongestRssi) {
+            strongestRssi = result.rssi
+            strongestAt = now
         }
         val chosen = selector.offer(status, data.toHex(), result.rssi, now, minRssi) ?: return
         PodState.publish(chosen.status, chosen.raw, now)

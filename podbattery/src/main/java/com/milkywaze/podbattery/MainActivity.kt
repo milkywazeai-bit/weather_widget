@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var bannerText: TextView
     private lateinit var bannerButton: Button
     private lateinit var batteryButton: Button
+    private lateinit var diag: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
         bannerText = findViewById(R.id.banner_text)
         bannerButton = findViewById(R.id.banner_button)
         batteryButton = findViewById(R.id.battery_optimization)
+        diag = findViewById(R.id.diag)
 
         findViewById<Switch>(R.id.switch_service).apply {
             isChecked = prefs.serviceEnabled
@@ -158,6 +160,16 @@ class MainActivity : ComponentActivity() {
             else -> getString(R.string.last_seen_ago, Notifications.time(this, s.lastSeen), ago(now - s.lastSeen))
         }
         podsRow.alpha = if (s.fresh) 1f else 0.4f
+
+        val recent = now - PodScanner.strongestAt < BeaconSelector.WINDOW_MS
+        diag.text = getString(
+            R.string.diag_line,
+            getString(if (PodScanner.scanning) R.string.diag_scanning else R.string.diag_stopped),
+            PodScanner.heard,
+            if (recent) "${PodScanner.strongestRssi} dBm" else "–",
+            PodScanner.minRssi(),
+            s.audioName ?: getString(R.string.diag_none),
+        )
 
         val single = status?.single == true
         bind(left, status?.left, if (single) R.string.label_battery else R.string.label_left)

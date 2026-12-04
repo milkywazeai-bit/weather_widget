@@ -15,19 +15,19 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 
 /**
- * Watches which Bluetooth audio devices are connected and reports the name of the
- * first one that looks like AirPods/Beats (or null).
+ * Watches which Bluetooth audio devices are connected. Reports the name of a connected
+ * audio device, preferring one whose name looks like AirPods/Beats, and whether it does.
  */
 @SuppressLint("MissingPermission")
 class ConnectionTracker(
     private val context: Context,
-    private val onChange: (String?) -> Unit,
+    private val onChange: (Connection?) -> Unit,
 ) {
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
     private val proxies = mutableMapOf<Int, BluetoothProfile>()
     private var requested = false
-    private var current: String? = null
+    private var current: Connection? = null
 
     private val serviceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -92,17 +92,24 @@ class ConnectionTracker(
     }
 
     private fun recompute() {
-        val name = if (Perms.hasConnect(context)) {
-            proxies.values.asSequence()
-                .flatMap { proxy -> runCatching { proxy.connectedDevices }.getOrDefault(emptyList()).asSequence() }
-                .mapNotNull { device -> runCatching { device.name }.getOrNull() }
-                .firstOrNull(PodNames::looksLikePods)
+        val names = if (Perms.hasConnect(context)) {
+            proxies.values
+                .flatMap { proxy -> runCatching { proxy.connectedDevices }.getOrDefault(emptyList()) }
+                .map { device -> runCatching { device.name }.getOrNull() ?: "" }
         } else {
-            null
+            emptyList()
         }
-        if (name != current) {
-            current = name
-            onChange(name)
+        val pods = names.firstOrNull(PodNames::looksLikePods)
+        val connection = when {
+            pods != null -> Connection(pods, looksLikePods = true)
+            names.isNotEmpty() -> Connection(names.first(), looksLikePods = false)
+            else -> null
+        }
+        if (connection != current) {
+            current = connection
+            onChange(connection)
         }
     }
 }
+
+data class Connection(val name: String, val looksLikePods: Boolean)

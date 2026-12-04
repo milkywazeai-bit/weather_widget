@@ -8,7 +8,7 @@ package com.milkywaze.podbattery
  * and take the newest message whose signal is close to that one. Weak signals from
  * other people's AirPods are ignored via [minRssi].
  */
-class BeaconSelector(private val windowMs: Long = 10_000L) {
+class BeaconSelector(private val windowMs: Long = WINDOW_MS) {
 
     data class Beacon(val status: PodStatus, val raw: String, val rssi: Int, val at: Long)
 
@@ -24,6 +24,7 @@ class BeaconSelector(private val windowMs: Long = 10_000L) {
     fun clear() = beacons.clear()
 
     companion object {
+        const val WINDOW_MS = 10_000L
         /** Signals within this many dB of the strongest are treated as the same device. */
         const val SAME_DEVICE_DB = 10
         /** Required signal when AirPods are connected to this phone (they may be in a pocket away). */
@@ -34,7 +35,7 @@ class BeaconSelector(private val windowMs: Long = 10_000L) {
 }
 
 object PodNames {
-    private val hints = listOf("airpods", "beats", "에어팟")
+    private val hints = listOf("airpods", "pods", "beats", "에어팟", "아이팟", "팟")
 
     /** Whether a connected Bluetooth audio device's name looks like AirPods/Beats. */
     fun looksLikePods(name: String?): Boolean {

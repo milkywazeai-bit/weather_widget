@@ -17,6 +17,8 @@ object PodState {
         val fresh: Boolean = false,
         /** Name of the connected AirPods/Beats audio device, if any. */
         val connectedName: String? = null,
+        /** Name of any connected Bluetooth audio device (AirPods-looking or not). */
+        val audioName: String? = null,
         val problem: Problem? = null,
     )
 
