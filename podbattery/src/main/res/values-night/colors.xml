@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pod_text">#ECEFF2</color>
+    <color name="pod_text_secondary">#A0A8B0</color>
+    <color name="pod_ok">#51CF66</color>
+    <color name="pod_low">#FF6B6B</color>
+    <color name="pod_track">#33FFFFFF</color>
+    <color name="widget_bg">#EE1E2227</color>
+    <color name="card_bg">#22272D</color>
+    <color name="banner_bg">#3D3414</color>
+</resources>

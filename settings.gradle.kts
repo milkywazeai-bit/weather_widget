@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WeatherCompareWidget"
 include(":app")
+include(":podbattery")

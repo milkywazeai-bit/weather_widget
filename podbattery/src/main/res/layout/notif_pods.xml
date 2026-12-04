@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pods_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingVertical="4dp">
+        <LinearLayout
+            android:id="@+id/col_left"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="6dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/label_left" style="@style/PodLabel" android:text="왼쪽" />
+                <TextView android:id="@+id/value_left" style="@style/PodValue"
+                    android:layout_marginStart="4dp" android:text="–" android:textSize="16sp" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/bar_left" style="@style/PodBar" android:layout_marginTop="3dp" />
+            <TextView android:id="@+id/state_left" style="@style/PodState" android:layout_marginTop="2dp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/col_right"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="6dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/label_right" style="@style/PodLabel" android:text="오른쪽" />
+                <TextView android:id="@+id/value_right" style="@style/PodValue"
+                    android:layout_marginStart="4dp" android:text="–" android:textSize="16sp" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/bar_right" style="@style/PodBar" android:layout_marginTop="3dp" />
+            <TextView android:id="@+id/state_right" style="@style/PodState" android:layout_marginTop="2dp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/col_case"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="6dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/label_case" style="@style/PodLabel" android:text="케이스" />
+                <TextView android:id="@+id/value_case" style="@style/PodValue"
+                    android:layout_marginStart="4dp" android:text="–" android:textSize="16sp" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/bar_case" style="@style/PodBar" android:layout_marginTop="3dp" />
+            <TextView android:id="@+id/state_case" style="@style/PodState" android:layout_marginTop="2dp" />
+        </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">팟 배터리</string>
+    <string name="widget_name">에어팟 배터리</string>
+    <string name="widget_description">에어팟 왼쪽·오른쪽·케이스 배터리</string>
+    <string name="default_model">AirPods</string>
+
+    <string name="label_left">왼쪽</string>
+    <string name="label_right">오른쪽</string>
+    <string name="label_case">케이스</string>
+    <string name="label_battery">배터리</string>
+
+    <string name="title_connected">%s · 연결됨</string>
+    <string name="waiting_title">에어팟을 기다리는 중</string>
+    <string name="waiting_text">케이스를 휴대폰 옆에서 열거나 에어팟을 귀에 착용해 보세요</string>
+    <string name="last_seen_summary">마지막 확인 %1$s · %2$s</string>
+    <string name="updated_ago">%s 업데이트</string>
+    <string name="last_seen_ago">마지막 확인 %1$s (%2$s)</string>
+    <string name="ago_now">방금</string>
+    <string name="ago_seconds">%d초 전</string>
+    <string name="ago_minutes">%d분 전</string>
+    <string name="ago_hours">%d시간 전</string>
+    <string name="ago_days">%d일 전</string>
+
+    <string name="widget_searching">찾는 중</string>
+    <string name="widget_live">실시간</string>
+    <string name="widget_last">%s 기준</string>
+
+    <string name="channel_status">배터리 상태</string>
+    <string name="channel_status_desc">백그라운드에서 에어팟 배터리를 계속 표시합니다</string>
+    <string name="channel_popup">연결 팝업</string>
+    <string name="channel_popup_desc">에어팟 케이스를 열거나 연결하면 배터리 팝업을 띄웁니다</string>
+    <string name="channel_low">배터리 부족</string>
+    <string name="low_title">%1$s 에어팟 배터리 %2$d%%</string>
+    <string name="low_text">곧 꺼질 수 있어요. 케이스에 넣어 충전해 주세요.</string>
+
+    <string name="problem_no_bluetooth">이 기기는 블루투스 LE를 지원하지 않습니다</string>
+    <string name="problem_permission">에어팟 신호를 받으려면 \'근처 기기\' 권한이 필요합니다</string>
+    <string name="problem_bluetooth_off">블루투스가 꺼져 있습니다</string>
+    <string name="action_permission">권한 허용</string>
+    <string name="action_bluetooth_on">블루투스 켜기</string>
+
+    <string name="section_settings">설정</string>
+    <string name="setting_service">백그라운드에서 계속 확인</string>
+    <string name="setting_service_desc">알림창과 위젯에 배터리를 항상 표시합니다</string>
+    <string name="setting_popup">케이스를 열면 팝업 표시</string>
+    <string name="setting_low">배터리 부족 알림 (20% 이하)</string>
+    <string name="battery_optimization">배터리 최적화 예외로 설정 (권장)</string>
+    <string name="help_text">• 배터리는 에어팟이 보내는 신호 기준이라 10% 단위로 표시됩니다.\n• 에어팟이 케이스 안에 있고 뚜껑이 닫혀 있으면 신호가 없어 마지막 값이 흐리게 표시됩니다.\n• 갤럭시에서 알림이 가끔 멈추면 설정 › 배터리 › 백그라운드 사용 제한에서 \'팟 배터리\'를 \'제한 없음\'으로 두세요.\n• 홈 화면을 길게 눌러 위젯 › 팟 배터리를 추가할 수 있습니다.</string>
+</resources>

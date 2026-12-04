@@ -1,0 +1,189 @@
+package com.milkywaze.podbattery
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.core.content.ContextCompat
+
+/**
+ * Listens for AirPods advertisements while at least one holder (the background
+ * service and/or the visible activity) wants it. Results go to [PodState].
+ */
+@SuppressLint("MissingPermission")
+object PodScanner {
+    private const val TAG = "PodScanner"
+    private const val FRESHNESS_CHECK_MS = 15_000L
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var app: Context
+
+    /** holder key -> wants low-latency scanning (an activity on screen). */
+    private val holders = mutableMapOf<String, Boolean>()
+    private val selector = BeaconSelector()
+    private var tracker: ConnectionTracker? = null
+    /** Scan mode currently running, or null when not scanning. */
+    private var activeMode: Int? = null
+
+    private val filters = listOf(
+        ScanFilter.Builder()
+            .setManufacturerData(
+                ProximityParser.APPLE_COMPANY_ID,
+                byteArrayOf(ProximityParser.TYPE_PROXIMITY_PAIRING.toByte(), ProximityParser.PAYLOAD_LENGTH.toByte()),
+                byteArrayOf(0xFF.toByte(), 0xFF.toByte()),
+            )
+            .build(),
+    )
+
+    private val callback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) = handle(result)
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::handle)
+
+        override fun onScanFailed(errorCode: Int) {
+            Log.w(TAG, "scan failed: $errorCode")
+            activeMode = null
+            main.postDelayed(::restartScan, 10_000)
+        }
+    }
+
+    private val adapterReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_ON -> {
+                    tracker?.refresh()
+                    restartScan()
+                }
+                BluetoothAdapter.STATE_OFF -> {
+                    activeMode = null // the system drops scans when Bluetooth goes off
+                    selector.clear()
+                    PodState.update { it.copy(problem = PodState.Problem.BLUETOOTH_OFF, connectedName = null) }
+                }
+            }
+        }
+    }
+
+    private val freshnessCheck = object : Runnable {
+        override fun run() {
+            PodState.checkFreshness(System.currentTimeMillis())
+            main.postDelayed(this, FRESHNESS_CHECK_MS)
+        }
+    }
+
+    fun acquire(context: Context, key: String, foreground: Boolean) {
+        app = context.applicationContext
+        val first = holders.isEmpty()
+        holders[key] = foreground
+        if (first) {
+            tracker = ConnectionTracker(app) { name ->
+                PodState.update { it.copy(connectedName = name) }
+                restartScan()
+            }.also { it.start() }
+            ContextCompat.registerReceiver(
+                app, adapterReceiver,
+                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            main.postDelayed(freshnessCheck, FRESHNESS_CHECK_MS)
+        }
+        restartScan()
+    }
+
+    fun release(key: String) {
+        if (holders.remove(key) == null) return
+        if (holders.isNotEmpty()) {
+            restartScan()
+            return
+        }
+        stopScan()
+        tracker?.stop()
+        tracker = null
+        runCatching { app.unregisterReceiver(adapterReceiver) }
+        main.removeCallbacks(freshnessCheck)
+    }
+
+    /** Re-evaluates permissions / Bluetooth state, e.g. after the user granted access. */
+    fun refresh() {
+        if (holders.isEmpty()) return
+        tracker?.refresh()
+        restartScan()
+    }
+
+    private fun adapter(): BluetoothAdapter? = app.getSystemService(BluetoothManager::class.java)?.adapter
+
+    private fun currentProblem(adapter: BluetoothAdapter?): PodState.Problem? = when {
+        adapter == null -> PodState.Problem.NO_BLUETOOTH
+        !Perms.hasScan(app) -> PodState.Problem.NO_PERMISSION
+        !adapter.isEnabled -> PodState.Problem.BLUETOOTH_OFF
+        else -> null
+    }
+
+    private fun desiredMode(): Int = when {
+        holders.values.any { it } -> ScanSettings.SCAN_MODE_LOW_LATENCY
+        PodState.snapshot.connectedName != null -> ScanSettings.SCAN_MODE_BALANCED
+        else -> ScanSettings.SCAN_MODE_LOW_POWER
+    }
+
+    private fun restartScan() {
+        if (holders.isEmpty()) return
+        val adapter = adapter()
+        val problem = currentProblem(adapter)
+        PodState.update { it.copy(problem = problem) }
+        if (problem != null || adapter == null) {
+            stopScan()
+            return
+        }
+        val mode = desiredMode()
+        if (activeMode == mode) return
+        stopScan()
+        val scanner = adapter.bluetoothLeScanner ?: return
+        val settings = ScanSettings.Builder()
+            .setScanMode(mode)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setReportDelay(0)
+            .build()
+        try {
+            scanner.startScan(filters, settings, callback)
+            activeMode = mode
+        } catch (e: SecurityException) {
+            Log.w(TAG, "startScan", e)
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "startScan", e)
+        }
+    }
+
+    private fun stopScan() {
+        if (activeMode == null) return
+        activeMode = null
+        try {
+            adapter()?.takeIf { it.isEnabled }?.bluetoothLeScanner?.stopScan(callback)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "stopScan", e)
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "stopScan", e)
+        }
+    }
+
+    private fun handle(result: ScanResult) {
+        val data = result.scanRecord?.getManufacturerSpecificData(ProximityParser.APPLE_COMPANY_ID) ?: return
+        val status = ProximityParser.parse(data) ?: return
+        val now = System.currentTimeMillis()
+        val minRssi = if (PodState.snapshot.connectedName != null) {
+            BeaconSelector.RSSI_CONNECTED
+        } else {
+            BeaconSelector.RSSI_NEARBY
+        }
+        val chosen = selector.offer(status, data.toHex(), result.rssi, now, minRssi) ?: return
+        PodState.publish(chosen.status, chosen.raw, now)
+    }
+}
