@@ -35,7 +35,13 @@ object PodScanner {
     /** Scan mode currently running, or null when not scanning. */
     private var activeMode: Int? = null
 
-    /** Diagnostics for the main screen: AirPods messages heard and the strongest recent signal. */
+    /** Diagnostics for the main screen: advertisements received, by kind, and the strongest recent AirPods signal. */
+    @Volatile var total = 0
+        private set
+    @Volatile var apple = 0
+        private set
+    /** Apple message type -> count, to see what nearby Apple devices actually send. */
+    val appleTypes = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     @Volatile var heard = 0
         private set
     @Volatile var strongestRssi = Int.MIN_VALUE
@@ -48,13 +54,10 @@ object PodScanner {
     fun minRssi(): Int =
         if (PodState.snapshot.audioName != null) BeaconSelector.RSSI_CONNECTED else BeaconSelector.RSSI_NEARBY
 
-    private val filters = listOf(
+    /** Background: only Apple advertisements (a filter is required to keep scanning with the screen off). */
+    private val appleFilters = listOf(
         ScanFilter.Builder()
-            .setManufacturerData(
-                ProximityParser.APPLE_COMPANY_ID,
-                byteArrayOf(ProximityParser.TYPE_PROXIMITY_PAIRING.toByte(), ProximityParser.PAYLOAD_LENGTH.toByte()),
-                byteArrayOf(0xFF.toByte(), 0xFF.toByte()),
-            )
+            .setManufacturerData(ProximityParser.APPLE_COMPANY_ID, byteArrayOf())
             .build(),
     )
 
@@ -168,6 +171,8 @@ object PodScanner {
             .setReportDelay(0)
             .build()
         try {
+            // On screen: no filter at all, so the diagnostics can count every advertisement.
+            val filters = if (mode == ScanSettings.SCAN_MODE_LOW_LATENCY) emptyList() else appleFilters
             scanner.startScan(filters, settings, callback)
             activeMode = mode
         } catch (e: SecurityException) {
@@ -190,7 +195,10 @@ object PodScanner {
     }
 
     private fun handle(result: ScanResult) {
+        total++
         val data = result.scanRecord?.getManufacturerSpecificData(ProximityParser.APPLE_COMPANY_ID) ?: return
+        apple++
+        if (data.isNotEmpty()) appleTypes.merge(data[0].toInt() and 0xFF, 1, Int::plus)
         val status = ProximityParser.parse(data) ?: return
         val now = System.currentTimeMillis()
         val minRssi = minRssi()

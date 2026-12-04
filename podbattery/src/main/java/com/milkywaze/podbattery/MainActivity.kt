@@ -165,6 +165,10 @@ class MainActivity : ComponentActivity() {
         diag.text = getString(
             R.string.diag_line,
             getString(if (PodScanner.scanning) R.string.diag_scanning else R.string.diag_stopped),
+            PodScanner.total,
+            PodScanner.apple,
+            PodScanner.appleTypes.entries.sortedBy { it.key }
+                .joinToString(" ") { "%02X×%d".format(it.key, it.value) }.ifEmpty { "–" },
             PodScanner.heard,
             if (recent) "${PodScanner.strongestRssi} dBm" else "–",
             PodScanner.minRssi(),

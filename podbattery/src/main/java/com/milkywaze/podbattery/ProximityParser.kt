@@ -24,10 +24,12 @@ object ProximityParser {
     const val APPLE_COMPANY_ID = 0x004C
     const val TYPE_PROXIMITY_PAIRING = 0x07
     const val PAYLOAD_LENGTH = 0x19
+    /** Bytes needed up to the case battery; some firmware sends a length other than 0x19. */
+    private const val MIN_BYTES = 8
 
     fun parse(data: ByteArray?): PodStatus? {
-        if (data == null || data.size < 2 + PAYLOAD_LENGTH) return null
-        if (data.u(0) != TYPE_PROXIMITY_PAIRING || data.u(1) != PAYLOAD_LENGTH) return null
+        if (data == null || data.size < MIN_BYTES) return null
+        if (data.u(0) != TYPE_PROXIMITY_PAIRING) return null
 
         val model = PodModel.fromId((data.u(3) shl 8) or data.u(4))
         val status = data.u(5)

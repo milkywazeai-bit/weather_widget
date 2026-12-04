@@ -64,6 +64,12 @@ class ProximityParserTest {
     }
 
     @Test
+    fun acceptsOtherPayloadLengths() {
+        val p = payload(0x1420, 0x20, 0x55, 0x05).also { it[1] = 0x0F }.copyOf(17)
+        assertEquals(50, ProximityParser.parse(p)?.case?.level)
+    }
+
+    @Test
     fun rejectsOtherMessages() {
         assertNull(ProximityParser.parse(null))
         assertNull(ProximityParser.parse(ByteArray(10)))
