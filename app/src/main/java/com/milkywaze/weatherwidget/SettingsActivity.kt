@@ -132,11 +132,11 @@ class SettingsActivity : ComponentActivity() {
             return
         }
         toast(R.string.location_finding)
-        LocationManagerCompat.getCurrentLocation(lm, provider, null, ContextCompat.getMainExecutor(this)) { loc ->
+        val callback = androidx.core.util.Consumer<android.location.Location?> { loc ->
             val fix = loc ?: lm.getLastKnownLocation(provider)
             if (fix == null) {
                 toast(R.string.location_unavailable)
-                return@getCurrentLocation
+                return@Consumer
             }
             lifecycleScope.launch {
                 val name = reverseGeocode(fix.latitude, fix.longitude)
@@ -144,6 +144,7 @@ class SettingsActivity : ComponentActivity() {
                 selectLocation(Location(name, fix.latitude, fix.longitude))
             }
         }
+        LocationManagerCompat.getCurrentLocation(lm, provider, null, ContextCompat.getMainExecutor(this), callback)
     }
 
     @Suppress("DEPRECATION")
