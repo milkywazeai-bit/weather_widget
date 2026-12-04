@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         bannerButton = findViewById(R.id.banner_button)
         batteryButton = findViewById(R.id.battery_optimization)
         diag = findViewById(R.id.diag)
+        findViewById<TextView>(R.id.version).text = "v${BuildConfig.VERSION_NAME}"
 
         findViewById<Switch>(R.id.switch_service).apply {
             isChecked = prefs.serviceEnabled

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pod-battery-apk
-          path: podbattery/build/outputs/apk/debug/*.apk
+          path: podbattery/build/outputs/apk/debug/podbattery-*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: weather-widget-apk

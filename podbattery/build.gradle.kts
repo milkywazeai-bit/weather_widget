@@ -11,8 +11,12 @@ android {
         applicationId = "com.milkywaze.podbattery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -35,4 +39,9 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// APK file name carries the version, e.g. podbattery-1.3-debug.apk, so an old download can't be mistaken for it.
+base {
+    archivesName.set("podbattery-${android.defaultConfig.versionName}")
 }
