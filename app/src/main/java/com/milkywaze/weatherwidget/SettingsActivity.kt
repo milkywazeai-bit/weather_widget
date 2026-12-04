@@ -144,7 +144,7 @@ class SettingsActivity : ComponentActivity() {
                 selectLocation(Location(name, fix.latitude, fix.longitude))
             }
         }
-        LocationManagerCompat.getCurrentLocation(lm, provider, null, ContextCompat.getMainExecutor(this), callback)
+        LocationManagerCompat.getCurrentLocation(lm, provider, null as android.os.CancellationSignal?, ContextCompat.getMainExecutor(this), callback)
     }
 
     @Suppress("DEPRECATION")
