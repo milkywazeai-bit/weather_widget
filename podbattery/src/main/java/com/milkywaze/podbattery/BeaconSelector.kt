@@ -27,7 +27,9 @@ class BeaconSelector(private val windowMs: Long = WINDOW_MS) {
         const val WINDOW_MS = 10_000L
         /** Signals within this many dB of the strongest are treated as the same device. */
         const val SAME_DEVICE_DB = 10
-        /** Required signal when AirPods are connected to this phone (they may be in a pocket away). */
+        /** Required signal when the connected device is recognized as AirPods (in ears, phone in a pocket). */
+        const val RSSI_PODS_CONNECTED = -95
+        /** Required signal when another audio device is connected to this phone (they may be in a pocket away). */
         const val RSSI_CONNECTED = -80
         /** Required signal otherwise: only a case opened right next to the phone. */
         const val RSSI_NEARBY = -60

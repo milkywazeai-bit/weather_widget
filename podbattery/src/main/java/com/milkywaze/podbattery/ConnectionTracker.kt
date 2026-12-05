@@ -10,9 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import java.util.UUID
 
 /**
  * Watches which Bluetooth audio devices are connected. Reports the name of a connected
@@ -28,6 +30,8 @@ class ConnectionTracker(
     private val proxies = mutableMapOf<Int, BluetoothProfile>()
     private var requested = false
     private var current: Connection? = null
+    /** Battery levels seen in system broadcasts, by device address. */
+    private val reportedBattery = mutableMapOf<String, Int>()
 
     private val serviceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -47,6 +51,14 @@ class ConnectionTracker(
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_BATTERY_LEVEL_CHANGED) {
+                @Suppress("DEPRECATION")
+                val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+                if (device != null) {
+                    if (level in 0..100) reportedBattery[device.address] = level else reportedBattery.remove(device.address)
+                }
+            }
             recompute()
             // Profile proxies can lag behind the broadcast slightly.
             main.postDelayed(::recompute, 1500)
@@ -58,6 +70,8 @@ class ConnectionTracker(
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_UUID)
+            addAction(ACTION_BATTERY_LEVEL_CHANGED)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         requestProxies()
@@ -92,24 +106,47 @@ class ConnectionTracker(
     }
 
     private fun recompute() {
-        val names = if (Perms.hasConnect(context)) {
+        val devices = if (Perms.hasConnect(context)) {
             proxies.values
                 .flatMap { proxy -> runCatching { proxy.connectedDevices }.getOrDefault(emptyList()) }
-                .map { device -> runCatching { device.name }.getOrNull() ?: "" }
+                .distinctBy { it.address }
+                .map(::describe)
         } else {
             emptyList()
         }
-        val pods = names.firstOrNull(PodNames::looksLikePods)
-        val connection = when {
-            pods != null -> Connection(pods, looksLikePods = true)
-            names.isNotEmpty() -> Connection(names.first(), looksLikePods = false)
-            else -> null
-        }
+        val connection = devices.firstOrNull { it.looksLikePods } ?: devices.firstOrNull()
         if (connection != current) {
             current = connection
             onChange(connection)
         }
     }
+
+    /**
+     * AirPods are recognized by the Apple-specific Bluetooth service they offer, whatever
+     * their name; the name is only a fallback. The shown name is the one set on this phone.
+     */
+    private fun describe(device: BluetoothDevice): Connection {
+        val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching { device.alias }.getOrNull() else null
+        val name = runCatching { device.name }.getOrNull()
+        val apple = runCatching { device.uuids }.getOrNull()?.any { it.uuid == AIRPODS_SERVICE } == true
+        return Connection(
+            name = alias ?: name ?: device.address,
+            looksLikePods = apple || PodNames.looksLikePods(alias) || PodNames.looksLikePods(name),
+            battery = batteryLevel(device) ?: reportedBattery[device.address],
+        )
+    }
+
+    /** Battery the headset itself reported to Android over the hands-free link, or null. */
+    private fun batteryLevel(device: BluetoothDevice): Int? = runCatching {
+        BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(device) as Int
+    }.getOrNull()?.takeIf { it in 0..100 }
+
+    companion object {
+        /** Vendor-specific service offered by AirPods (and recent Beats). */
+        val AIRPODS_SERVICE: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
+        const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+    }
 }
 
-data class Connection(val name: String, val looksLikePods: Boolean)
+data class Connection(val name: String, val looksLikePods: Boolean, val battery: Int? = null)

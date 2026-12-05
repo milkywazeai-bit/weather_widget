@@ -61,6 +61,8 @@ object Notifications {
             s.problem != null -> b.setContentTitle(context.getString(R.string.app_name))
                 .setContentText(problemText(context, s.problem))
             status != null && s.fresh -> withPanel(context, b, status, title(context, s))
+            s.linkBattery != null -> b.setContentTitle(title(context, s))
+                .setContentText(context.getString(R.string.link_battery_short, s.linkBattery))
             status != null -> b.setContentTitle(context.getString(R.string.waiting_title))
                 .setContentText(context.getString(R.string.last_seen_summary, time(context, s.lastSeen), status.summary()))
             else -> b.setContentTitle(context.getString(R.string.waiting_title))

@@ -40,7 +40,11 @@
     <string name="action_permission">권한 허용</string>
     <string name="action_bluetooth_on">블루투스 켜기</string>
 
-    <string name="diag_line">신호 진단 · %1$s\n블루투스 신호 전체 %2$d · 애플 %3$d (종류 %4$s) · 에어팟 %5$d\n최근 최강 %6$s (기준 %7$d dBm) · 연결된 오디오: %8$s</string>
+    <string name="diag_line">신호 진단 · %1$s\n블루투스 신호 전체 %2$d · 애플 %3$d (종류 %4$s) · 에어팟 %5$d\n에어팟 최근 최강 %6$s (기준 %7$d dBm)\n연결된 오디오: %8$s · 폰이 받은 배터리: %9$s</string>
+    <string name="link_battery">에어팟 전체 배터리 %1$d%% · 왼쪽/오른쪽/케이스는 케이스를 폰 옆에서 열면 표시돼요</string>
+    <string name="link_battery_short">배터리 %1$d%% (왼쪽/오른쪽 구분 없음)</string>
+    <string name="diag_pods_yes">에어팟으로 인식</string>
+    <string name="diag_pods_no">에어팟 아님</string>
     <string name="diag_scanning">스캔 중</string>
     <string name="diag_stopped">스캔 꺼짐</string>
     <string name="diag_none">없음</string>

@@ -19,6 +19,8 @@ object PodState {
         val connectedName: String? = null,
         /** Name of any connected Bluetooth audio device (AirPods-looking or not). */
         val audioName: String? = null,
+        /** Overall battery the connected AirPods reported to Android itself (no left/right split). */
+        val linkBattery: Int? = null,
         val problem: Problem? = null,
     )
 

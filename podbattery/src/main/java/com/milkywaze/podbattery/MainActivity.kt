@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
         title.text = Notifications.title(this, s)
         val now = System.currentTimeMillis()
         subtitle.text = when {
+            (status == null || !s.fresh) && s.linkBattery != null -> getString(R.string.link_battery, s.linkBattery)
             status == null -> getString(R.string.waiting_text)
             s.fresh -> getString(R.string.updated_ago, ago(now - s.lastSeen))
             else -> getString(R.string.last_seen_ago, Notifications.time(this, s.lastSeen), ago(now - s.lastSeen))
@@ -173,7 +174,10 @@ class MainActivity : ComponentActivity() {
             PodScanner.heard,
             if (recent) "${PodScanner.strongestRssi} dBm" else "–",
             PodScanner.minRssi(),
-            s.audioName ?: getString(R.string.diag_none),
+            s.audioName?.let {
+                "$it (" + getString(if (s.connectedName != null) R.string.diag_pods_yes else R.string.diag_pods_no) + ")"
+            } ?: getString(R.string.diag_none),
+            s.linkBattery?.let { "$it%" } ?: getString(R.string.diag_none),
         )
 
         val single = status?.single == true

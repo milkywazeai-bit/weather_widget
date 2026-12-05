@@ -51,8 +51,14 @@ object PodScanner {
     val scanning: Boolean get() = activeMode != null
 
     /** Weakest signal accepted: lower when an audio device is connected (AirPods may be in a pocket away). */
-    fun minRssi(): Int =
-        if (PodState.snapshot.audioName != null) BeaconSelector.RSSI_CONNECTED else BeaconSelector.RSSI_NEARBY
+    fun minRssi(): Int {
+        val s = PodState.snapshot
+        return when {
+            s.connectedName != null -> BeaconSelector.RSSI_PODS_CONNECTED
+            s.audioName != null -> BeaconSelector.RSSI_CONNECTED
+            else -> BeaconSelector.RSSI_NEARBY
+        }
+    }
 
     /** Background: only Apple advertisements (a filter is required to keep scanning with the screen off). */
     private val appleFilters = listOf(
@@ -103,7 +109,11 @@ object PodScanner {
         if (first) {
             tracker = ConnectionTracker(app) { c ->
                 PodState.update {
-                    it.copy(connectedName = c?.name?.takeIf { c.looksLikePods }, audioName = c?.name)
+                    it.copy(
+                        connectedName = c?.name?.takeIf { c.looksLikePods },
+                        audioName = c?.name,
+                        linkBattery = c?.battery?.takeIf { c.looksLikePods },
+                    )
                 }
                 restartScan()
             }.also { it.start() }
