@@ -13,8 +13,18 @@ data class PodStatus(
     val left: Pod?,
     val right: Pod?,
     val case: Pod?,
+    /** Raw model code from the advertisement (e.g. 0x1420), also for models not in [PodModel]. */
+    val modelId: Int = model.id,
+    /** Color code of the product, or null when not sent. */
+    val color: Int? = null,
 ) {
     val single: Boolean get() = model.single
+
+    /** Model code + color, e.g. "1420/01": tells one pair of AirPods from others nearby. */
+    val deviceKey: String get() = PodText.deviceKey(modelId, color)
+
+    val displayName: String
+        get() = if (model == PodModel.UNKNOWN) "AirPods (%04X)".format(modelId) else model.displayName
 
     /** Short one-line text, e.g. "왼쪽 90% · 오른쪽 80% · 케이스 60%". */
     fun summary(): String = if (single) {
@@ -35,6 +45,9 @@ object PodText {
         pod.inEar -> "착용 중"
         else -> ""
     }
+
+    fun deviceKey(modelId: Int, color: Int?): String =
+        "%04X/%s".format(modelId, color?.let { "%02X".format(it) } ?: "--")
 
     fun isLow(pod: Pod?): Boolean {
         val level = pod?.level ?: return false

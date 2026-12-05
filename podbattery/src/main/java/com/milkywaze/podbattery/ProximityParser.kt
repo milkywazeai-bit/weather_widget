@@ -17,6 +17,8 @@ package com.milkywaze.podbattery
  * [6]          battery: high nibble = right (left if flipped), low nibble = left
  * [7]          high nibble = charging flags (bit0 left, bit1 right, bit2 case; L/R swap if flipped),
  *              low nibble = case battery
+ * [8]          lid open counter
+ * [9]          product color
  * ```
  * A battery nibble of 0–10 means 0–100%, 15 means "not available".
  */
@@ -26,12 +28,16 @@ object ProximityParser {
     const val PAYLOAD_LENGTH = 0x19
     /** Bytes needed up to the case battery; some firmware sends a length other than 0x19. */
     private const val MIN_BYTES = 8
+    /** [8] = lid open counter, [9] = product color. */
+    private const val COLOR_INDEX = 9
 
     fun parse(data: ByteArray?): PodStatus? {
         if (data == null || data.size < MIN_BYTES) return null
         if (data.u(0) != TYPE_PROXIMITY_PAIRING) return null
 
-        val model = PodModel.fromId((data.u(3) shl 8) or data.u(4))
+        val modelId = (data.u(3) shl 8) or data.u(4)
+        val model = PodModel.fromId(modelId)
+        val color = if (data.size > COLOR_INDEX) data.u(COLOR_INDEX) else null
         val status = data.u(5)
         val flipped = status and 0x20 == 0
         val batteryHi = data.u(6) shr 4
@@ -46,6 +52,8 @@ object ProximityParser {
                 left = Pod(level(batteryLo), charging = charge and 0b0001 != 0),
                 right = null,
                 case = null,
+                modelId = modelId,
+                color = color,
             )
         }
 
@@ -60,7 +68,7 @@ object ProximityParser {
             inEar = inEar and (if (flipped) 0b0010 else 0b1000) != 0,
         )
         val case = Pod(level = level(caseRaw), charging = charge and 0b0100 != 0)
-        return PodStatus(model, left, right, case)
+        return PodStatus(model, left, right, case, modelId, color)
     }
 
     private fun level(nibble: Int): Int? = if (nibble in 0..10) nibble * 10 else null

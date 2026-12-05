@@ -64,6 +64,17 @@ class ProximityParserTest {
     }
 
     @Test
+    fun readsModelCodeAndColor() {
+        val p = payload(0x2720, 0x20, 0x55, 0x05).also { it[9] = 0x01 }
+        val s = ProximityParser.parse(p)!!
+        assertEquals(0x2720, s.modelId)
+        assertEquals(1, s.color)
+        assertEquals("2720/01", s.deviceKey)
+        assertEquals("AirPods (2720)", s.displayName)
+        assertEquals("AirPods Pro", ProximityParser.parse(payload(0x0E20, 0x20, 0x55, 0x05))!!.displayName)
+    }
+
+    @Test
     fun acceptsOtherPayloadLengths() {
         val p = payload(0x1420, 0x20, 0x55, 0x05).also { it[1] = 0x0F }.copyOf(17)
         assertEquals(50, ProximityParser.parse(p)?.case?.level)

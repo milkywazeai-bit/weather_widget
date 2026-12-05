@@ -43,6 +43,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var bannerButton: Button
     private lateinit var batteryButton: Button
     private lateinit var diag: TextView
+    private lateinit var myDevice: TextView
+    private lateinit var registerButton: Button
+    private lateinit var unregisterButton: Button
+    private var registeringUntil = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -74,6 +78,14 @@ class MainActivity : ComponentActivity() {
         bannerButton = findViewById(R.id.banner_button)
         batteryButton = findViewById(R.id.battery_optimization)
         diag = findViewById(R.id.diag)
+        myDevice = findViewById(R.id.my_device)
+        registerButton = findViewById(R.id.register)
+        unregisterButton = findViewById(R.id.unregister)
+        registerButton.setOnClickListener { startRegistration() }
+        unregisterButton.setOnClickListener {
+            PodScanner.unregister()
+            render(PodState.snapshot)
+        }
         findViewById<TextView>(R.id.version).text = "v${BuildConfig.VERSION_NAME}"
 
         findViewById<Switch>(R.id.switch_service).apply {
@@ -141,6 +153,31 @@ class MainActivity : ComponentActivity() {
         render(PodState.snapshot)
     }
 
+    private fun startRegistration() {
+        if (!started) return
+        registeringUntil = System.currentTimeMillis() + REGISTER_MS
+        PodScanner.register(REGISTER_MS) { key ->
+            registeringUntil = 0L
+            val text = if (key != null) getString(R.string.register_ok, key) else getString(R.string.register_fail)
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+            render(PodState.snapshot)
+        }
+        render(PodState.snapshot)
+    }
+
+    private fun renderMyDevice(s: PodState.Snapshot, now: Long) {
+        val key = prefs.myDevice
+        val left = registeringUntil - now
+        myDevice.text = when {
+            left > 0 -> getString(R.string.registering, (left / 1000) + 1)
+            key == null -> getString(R.string.my_device_none)
+            else -> getString(R.string.my_device_set, s.status?.displayName ?: getString(R.string.default_model), key)
+        }
+        registerButton.isEnabled = left <= 0 && started
+        registerButton.setText(if (key == null) R.string.register else R.string.register_again)
+        unregisterButton.visibility = if (key != null && left <= 0) View.VISIBLE else View.GONE
+    }
+
     private fun render(s: PodState.Snapshot) {
         val problem = s.problem ?: if (!Perms.hasScan(this)) PodState.Problem.NO_PERMISSION else null
         banner.visibility = if (problem != null) View.VISIBLE else View.GONE
@@ -163,6 +200,14 @@ class MainActivity : ComponentActivity() {
         }
         podsRow.alpha = if (s.fresh) 1f else 0.4f
 
+        renderMyDevice(s, now)
+        val mine = prefs.myDevice
+        val nearbyText = PodScanner.nearby.entries
+            .filter { now - it.value.at < PodScanner.NEARBY_WINDOW_MS }
+            .sortedByDescending { it.value.rssi }
+            .take(5)
+            .joinToString(", ") { (key, n) -> "$key ${n.rssi}dBm×${n.count}" + if (key == mine) " ✓" else "" }
+            .ifEmpty { getString(R.string.diag_none) }
         val recent = now - PodScanner.strongestAt < BeaconSelector.WINDOW_MS
         diag.text = getString(
             R.string.diag_line,
@@ -178,6 +223,7 @@ class MainActivity : ComponentActivity() {
                 "$it (" + getString(if (s.connectedName != null) R.string.diag_pods_yes else R.string.diag_pods_no) + ")"
             } ?: getString(R.string.diag_none),
             s.linkBattery?.let { "$it%" } ?: getString(R.string.diag_none),
+            nearbyText,
         )
 
         val single = status?.single == true
@@ -250,5 +296,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val HOLDER = "activity"
+        private const val REGISTER_MS = 10_000L
     }
 }

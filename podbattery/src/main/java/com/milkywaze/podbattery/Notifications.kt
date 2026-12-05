@@ -107,7 +107,7 @@ object Notifications {
     )
 
     fun title(context: Context, s: PodState.Snapshot): String {
-        val model = s.status?.model?.displayName ?: context.getString(R.string.default_model)
+        val model = s.status?.displayName ?: context.getString(R.string.default_model)
         return if (s.connectedName != null) context.getString(R.string.title_connected, model) else model
     }
 

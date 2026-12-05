@@ -23,6 +23,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("permission_asked", false)
         set(v) = sp.edit().putBoolean("permission_asked", v).apply()
 
+    /** Registered AirPods as model code + color ("1420/01"), or null. */
+    var myDevice: String?
+        get() = sp.getString("my_device", null)
+        set(v) = sp.edit().putString("my_device", v).apply()
+
+    fun clearLast() {
+        sp.edit().remove("last_raw").remove("last_seen").apply()
+    }
+
     val lastRaw: String? get() = sp.getString("last_raw", null)
     val lastSeen: Long get() = sp.getLong("last_seen", 0L)
 

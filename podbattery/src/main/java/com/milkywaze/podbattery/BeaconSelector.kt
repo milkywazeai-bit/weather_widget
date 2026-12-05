@@ -27,12 +27,17 @@ class BeaconSelector(private val windowMs: Long = WINDOW_MS) {
         const val WINDOW_MS = 10_000L
         /** Signals within this many dB of the strongest are treated as the same device. */
         const val SAME_DEVICE_DB = 10
-        /** Required signal when the connected device is recognized as AirPods (in ears, phone in a pocket). */
-        const val RSSI_PODS_CONNECTED = -95
-        /** Required signal when another audio device is connected to this phone (they may be in a pocket away). */
-        const val RSSI_CONNECTED = -80
-        /** Required signal otherwise: only a case opened right next to the phone. */
-        const val RSSI_NEARBY = -60
+        /**
+         * Without a registered pair, only signals from right next to the phone count, so other
+         * people's AirPods nearby are not shown by mistake.
+         */
+        const val RSSI_UNREGISTERED = -65
+        /** Registered pair (matched by model + color), not connected: case opened near the phone. */
+        const val RSSI_REGISTERED = -80
+        /** Registered pair connected to this phone: may be in ears with the phone in a pocket. */
+        const val RSSI_REGISTERED_CONNECTED = -95
+        /** Signal needed to register a pair: case opened right next to the phone. */
+        const val RSSI_REGISTER = -65
     }
 }
 

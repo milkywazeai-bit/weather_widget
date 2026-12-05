@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 object PodScanner {
     private const val TAG = "PodScanner"
     private const val FRESHNESS_CHECK_MS = 15_000L
+    const val NEARBY_WINDOW_MS = 30_000L
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: Context
@@ -50,14 +51,51 @@ object PodScanner {
         private set
     val scanning: Boolean get() = activeMode != null
 
-    /** Weakest signal accepted: lower when an audio device is connected (AirPods may be in a pocket away). */
-    fun minRssi(): Int {
-        val s = PodState.snapshot
-        return when {
-            s.connectedName != null -> BeaconSelector.RSSI_PODS_CONNECTED
-            s.audioName != null -> BeaconSelector.RSSI_CONNECTED
-            else -> BeaconSelector.RSSI_NEARBY
+    /** AirPods heard recently, by model code + color: (count, strongest signal, last heard). */
+    data class Nearby(val count: Int, val rssi: Int, val at: Long)
+    val nearby = java.util.concurrent.ConcurrentHashMap<String, Nearby>()
+
+    private var prefs: Prefs? = null
+    private fun myDevice(): String? = prefs?.myDevice
+
+    /** Weakest signal accepted: lower once a pair is registered, lowest when it is also connected. */
+    fun minRssi(): Int = when {
+        myDevice() == null -> BeaconSelector.RSSI_UNREGISTERED
+        PodState.snapshot.connectedName != null -> BeaconSelector.RSSI_REGISTERED_CONNECTED
+        else -> BeaconSelector.RSSI_REGISTERED
+    }
+
+    // --- registration of "my AirPods" ---
+
+    private class Registration(val until: Long, val done: (String?) -> Unit) {
+        var bestKey: String? = null
+        var bestRssi = Int.MIN_VALUE
+    }
+
+    private var registration: Registration? = null
+
+    /** Listens for [durationMs] and reports the closest AirPods (case opened next to the phone), or null. */
+    fun register(durationMs: Long, done: (String?) -> Unit) {
+        registration = Registration(System.currentTimeMillis() + durationMs, done)
+        main.postDelayed(::finishRegistration, durationMs)
+    }
+
+    private fun finishRegistration() {
+        val r = registration ?: return
+        registration = null
+        val key = r.bestKey
+        if (key != null) {
+            prefs?.myDevice = key
+            selector.clear()
+            PodState.clearStatus()
         }
+        r.done(key)
+    }
+
+    fun unregister() {
+        prefs?.myDevice = null
+        selector.clear()
+        PodState.clearStatus()
     }
 
     /** Background: only Apple advertisements (a filter is required to keep scanning with the screen off). */
@@ -104,6 +142,7 @@ object PodScanner {
 
     fun acquire(context: Context, key: String, foreground: Boolean) {
         app = context.applicationContext
+        if (prefs == null) prefs = Prefs(app)
         val first = holders.isEmpty()
         holders[key] = foreground
         if (first) {
@@ -211,13 +250,30 @@ object PodScanner {
         if (data.isNotEmpty()) appleTypes.merge(data[0].toInt() and 0xFF, 1, Int::plus)
         val status = ProximityParser.parse(data) ?: return
         val now = System.currentTimeMillis()
-        val minRssi = minRssi()
+        val rssi = result.rssi
         heard++
-        if (now - strongestAt > BeaconSelector.WINDOW_MS || result.rssi >= strongestRssi) {
-            strongestRssi = result.rssi
+        val key = status.deviceKey
+        nearby.compute(key) { _, old ->
+            if (old == null || now - old.at > NEARBY_WINDOW_MS) {
+                Nearby(1, rssi, now)
+            } else {
+                Nearby(old.count + 1, maxOf(old.rssi, rssi), now)
+            }
+        }
+        registration?.let { r ->
+            if (rssi >= BeaconSelector.RSSI_REGISTER && rssi > r.bestRssi) {
+                r.bestRssi = rssi
+                r.bestKey = key
+            }
+        }
+        // Once registered, other people's AirPods are ignored entirely.
+        val mine = myDevice()
+        if (mine != null && key != mine) return
+        if (now - strongestAt > BeaconSelector.WINDOW_MS || rssi >= strongestRssi) {
+            strongestRssi = rssi
             strongestAt = now
         }
-        val chosen = selector.offer(status, data.toHex(), result.rssi, now, minRssi) ?: return
+        val chosen = selector.offer(status, data.toHex(), rssi, now, minRssi()) ?: return
         PodState.publish(chosen.status, chosen.raw, now)
     }
 }

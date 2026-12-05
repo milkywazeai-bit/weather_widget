@@ -69,6 +69,13 @@ object PodState {
         }
     }
 
+    /** Forgets the shown AirPods, e.g. after registering a different pair. */
+    fun clearStatus() {
+        update { it.copy(status = null, lastSeen = 0L, fresh = false) }
+        prefs?.clearLast()
+        lastPersistedRaw = null
+    }
+
     /** Marks the state stale once advertisements stop arriving. */
     fun checkFreshness(now: Long) {
         update { if (it.fresh && now - it.lastSeen > FRESH_MS) it.copy(fresh = false) else it }
