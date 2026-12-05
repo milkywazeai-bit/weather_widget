@@ -35,6 +35,11 @@ object ProximityParser {
         if (data == null || data.size < MIN_BYTES) return null
         if (data.u(0) != TYPE_PROXIMITY_PAIRING) return null
 
+        // Every Apple/Beats audio model code ends in 0x20 (0x0220, 0x0E20, 0x1420 …).
+        if (data.u(4) != 0x20) return null
+        // Battery nibbles are 0–10 or 15 ("unknown"); anything else is not this message.
+        val nibbles = listOf(data.u(6) shr 4, data.u(6) and 0x0F, data.u(7) and 0x0F)
+        if (nibbles.any { it in 11..14 }) return null
         val modelId = (data.u(3) shl 8) or data.u(4)
         val model = PodModel.fromId(modelId)
         val color = if (data.size > COLOR_INDEX) data.u(COLOR_INDEX) else null

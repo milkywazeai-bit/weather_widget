@@ -86,6 +86,11 @@ class ProximityParserTest {
         assertNull(ProximityParser.parse(ByteArray(10)))
         val wrongType = payload(0x0E20, 0x20, 0x55, 0x05).also { it[0] = 0x10 }
         assertNull(ProximityParser.parse(wrongType))
+        // Type 0x07 but not an AirPods model code (seen in the wild: 8252, 5194).
+        assertNull(ProximityParser.parse(payload(0x8252, 0x20, 0x55, 0x05)))
+        assertNull(ProximityParser.parse(payload(0x5194, 0x20, 0x55, 0x05)))
+        // Impossible battery value (12).
+        assertNull(ProximityParser.parse(payload(0x1420, 0x20, 0xC5, 0x05)))
     }
 
     @Test
@@ -98,7 +103,7 @@ class ProximityParserTest {
 }
 
 class BeaconSelectorTest {
-    private val a = ProximityParser.parse(ByteArray(27).also { it[0] = 7; it[1] = 0x19; it[6] = 0x55 })!!
+    private val a = ProximityParser.parse(ByteArray(27).also { it[0] = 7; it[1] = 0x19; it[3] = 0x0E; it[4] = 0x20; it[6] = 0x55 })!!
     private val b = a.copy(case = Pod(10))
 
     @Test
