@@ -298,14 +298,31 @@ def parse_daily_summary(text: str | None) -> list[str]:
 
 # ── 하루 일기 응답 ───────────────────────────────
 
-DIARY_MIN_LINES = 4  # 너무 짧으면 다시 쓰게 한다 (요청은 6~8줄)
-DIARY_MAX_LINES = 10
+DIARY_MIN_SENTENCES = 4  # 너무 짧으면 다시 쓰게 한다 (요청은 6~8문장)
+DIARY_MAX_PARAGRAPHS = 4
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    return [part.strip() for part in _SENTENCE_END.split(text) if part.strip()]
+
+
+def _group(sentences: list[str], groups: int) -> list[str]:
+    """문장들을 순서대로 groups 개 문단으로 고르게 나눈다."""
+    size, extra = divmod(len(sentences), groups)
+    out, i = [], 0
+    for g in range(groups):
+        n = size + (1 if g < extra else 0)
+        if n:
+            out.append(" ".join(sentences[i : i + n]))
+        i += n
+    return out
 
 
 @dataclass
 class ParsedDiary:
     title: str
-    lines: list[str]
+    paragraphs: list[str]  # 문단 (문단 안은 한 줄로 이어 씀)
     focus: list[str] = field(default_factory=list)  # AI 가 고른 중심 기록 (기록용, 저장 안 함)
 
 
@@ -313,23 +330,28 @@ def parse_diary(text: str | None) -> ParsedDiary:
     data = extract_json(text)
     if not isinstance(data, dict):
         raise AIResponseError("AI 일기 응답 형식이 올바르지 않습니다")
-    raw_lines = data.get("lines")
-    if isinstance(raw_lines, str):
-        raw_lines = raw_lines.splitlines()
-    if not isinstance(raw_lines, list):
-        raw_lines = []
-    lines: list[str] = []
-    for item in raw_lines:
-        # 한 항목 안에 줄바꿈이 섞여 와도 줄 단위로 펼친다
-        for part in str(item).splitlines() if item is not None else []:
-            cleaned = _clean_str(part, 300)
-            if cleaned:
-                lines.append(cleaned)
-    if len(lines) < DIARY_MIN_LINES:
-        raise AIResponseError(f"AI 일기가 너무 짧습니다 ({len(lines)}줄)")
-    title = (_clean_str(data.get("title"), 40) or "").strip("\"'“”‘’「」 ")
+    raw = data.get("paragraphs")
+    if raw is None:
+        raw = data.get("lines")  # 예전 형식
+    if isinstance(raw, str):
+        raw = re.split(r"\n\s*\n", raw)
+    if not isinstance(raw, list):
+        raw = []
+    paragraphs = []
+    for item in raw:
+        cleaned = _clean_str(" ".join(str(item).split()) if item is not None else None, 600)
+        if cleaned:
+            paragraphs.append(cleaned)
+    sentences = [s for p in paragraphs for s in split_sentences(p)]
+    # 마침표 없이 오는 경우도 있어 글자 수로도 본다
+    if len(sentences) < DIARY_MIN_SENTENCES and sum(len(p) for p in paragraphs) < 80:
+        raise AIResponseError(f"AI 일기가 너무 짧습니다 ({len(sentences)}문장)")
+    # 읽기 좋게: 한 덩어리로 오면 2~3문단으로 나누고, 너무 잘게 쪼개 오면 3문단으로 묶는다
+    if len(paragraphs) == 1 or len(paragraphs) > DIARY_MAX_PARAGRAPHS:
+        paragraphs = _group(sentences, 3 if len(sentences) >= 6 else 2)
+    title = (_clean_str(data.get("title"), 40) or "").strip("\"'“”‘’「」〈〉《》 ")
     focus = normalize_str_list(data.get("focus"), max_items=2)
-    return ParsedDiary(title=title or "오늘의 일기", lines=lines[:DIARY_MAX_LINES], focus=focus)
+    return ParsedDiary(title=title or "오늘의 일기", paragraphs=paragraphs, focus=focus)
 
 
 # ── 카테고리 제안 응답 ───────────────────────────

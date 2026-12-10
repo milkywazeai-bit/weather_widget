@@ -36,7 +36,7 @@ def day_title(day: date) -> str:
 def format_diary(diary: Diary) -> str:
     """텔레그램·알림용 글."""
     day = date.fromisoformat(diary.day)
-    return f"📖 {day_title(day)}\n\n〈{diary.title}〉\n\n" + "\n".join(diary.lines)
+    return f"📖 {day_title(day)}\n\n「{diary.title}」\n\n" + "\n\n".join(diary.paragraphs)
 
 
 class DiaryService:
@@ -83,7 +83,7 @@ class DiaryService:
                 raise AIError("AI 키(GEMINI_API_KEY)가 없어 일기를 쓸 수 없어요.")
             parsed = await self.gemini.diary(day=day, logs=logs, own_words=await self._own_words(logs))
             diary = await self.repo.save_diary(
-                day.isoformat(), title=parsed.title, body="\n".join(parsed.lines), log_count=len(logs)
+                day.isoformat(), title=parsed.title, body="\n\n".join(parsed.paragraphs), log_count=len(logs)
             )
             return diary, True
 

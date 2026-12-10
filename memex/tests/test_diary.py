@@ -17,8 +17,9 @@ from tests.fakes import FakeMessenger
 
 CHAT = 42
 DAY = date(2026, 12, 9)
-LINES = [f"{i}번째 줄이다." for i in range(1, 8)]
-DIARY = {"title": "불판 너머의 웃음", "lines": LINES}
+PARAS = ["불판 위로 김이 올랐다. 민수가 웃었다.", "결혼한다고 했다. 잔을 내려놓았다. 한참 웃었다.", "돌아오는 길에 첫눈이 왔다. 손끝이 시렸다."]
+LINES = PARAS  # 일기 응답의 문단 목록
+DIARY = {"title": "불판 너머의 웃음", "paragraphs": PARAS}
 
 
 def entry(**kw):
@@ -44,23 +45,45 @@ def fixed_today(services, monkeypatch):
 # ── 응답 파싱 ────────────────────────────────
 
 
-def test_parse_diary_ok_and_cleans():
-    parsed = parse_diary('{"title": "「겨울밤」", "lines": ["첫 줄.\\n둘째 줄.", " ", "셋째.", "넷째.", "다섯째."]}')
+def test_parse_diary_paragraphs_cleaned():
+    parsed = parse_diary('{"title": "「겨울밤」", "paragraphs": ["첫 문장.\\n둘째  문장.", " ", "셋째. 넷째.", "다섯째."]}')
     assert parsed.title == "겨울밤"
-    assert parsed.lines == ["첫 줄.", "둘째 줄.", "셋째.", "넷째.", "다섯째."]
+    assert parsed.paragraphs == ["첫 문장. 둘째 문장.", "셋째. 넷째.", "다섯째."]
 
 
-def test_parse_diary_caps_lines_and_default_title():
+def test_parse_diary_one_block_is_split_into_paragraphs():
+    text = " ".join(f"{i}번째 문장이다." for i in range(1, 8))
+    parsed = parse_diary('{"title": "", "paragraphs": ["' + text + '"]}')
+    assert parsed.paragraphs == ["1번째 문장이다. 2번째 문장이다. 3번째 문장이다.",
+                                 "4번째 문장이다. 5번째 문장이다.", "6번째 문장이다. 7번째 문장이다."]
+    assert parsed.title == "오늘의 일기"
+
+
+def test_parse_diary_old_line_format_grouped():
     import json
 
-    parsed = parse_diary(json.dumps({"title": "", "lines": [f"{i}." for i in range(15)]}))
-    assert len(parsed.lines) == 10 and parsed.title == "오늘의 일기"
+    parsed = parse_diary(json.dumps({"title": "t", "lines": [f"{i}." for i in range(1, 9)]}))
+    assert parsed.paragraphs == ["1. 2. 3.", "4. 5. 6.", "7. 8."]
 
 
-@pytest.mark.parametrize("text", ['{"title": "t", "lines": ["한 줄"]}', "[]", "not json"])
+@pytest.mark.parametrize("text", ['{"title": "t", "paragraphs": ["한 문장. 두 문장."]}', "[]", "not json"])
 def test_parse_diary_rejects_short_or_bad(text):
     with pytest.raises(AIResponseError):
         parse_diary(text)
+
+
+def test_parse_diary_without_periods_ok():
+    long = "마침표 없이 길게 이어지는 문장 " * 4
+    parsed = parse_diary('{"title": "t", "paragraphs": ["' + long + '", "' + long + '"]}')
+    assert len(parsed.paragraphs) == 2
+
+
+def test_diary_paragraphs_from_body():
+    from app.db.models import Diary
+
+    mk = lambda body: Diary(day="2026-12-09", title="t", body=body, log_count=1, created_at="x", updated_at="x")
+    assert mk("가. 나.\n\n다.\n라.").paragraphs == ["가. 나.", "다. 라."]
+    assert mk("옛 줄1\n옛 줄2").paragraphs == ["옛 줄1", "옛 줄2"]  # 예전 저장 형식
 
 
 # ── 프롬프트 ────────────────────────────────
@@ -78,7 +101,7 @@ async def test_prompt_has_details_and_own_words(services, fake_gemini, fixed_tod
 
 
 def test_parse_diary_focus():
-    parsed = parse_diary('{"focus": ["첫눈", "결혼 소식", "셋째"], "title": "t", "lines": ["1", "2", "3", "4"]}')
+    parsed = parse_diary('{"focus": ["첫눈", "결혼 소식", "셋째"], "title": "t", "paragraphs": ["1. 2.", "3. 4."]}')
     assert parsed.focus == ["첫눈", "결혼 소식"]
 
 
@@ -89,7 +112,7 @@ async def test_write_saves_and_reuses(services, fake_gemini, fixed_today):
     await add(services, fake_gemini)
     fake_gemini.models.responses.append(DIARY)
     diary, new = await services.diary.write(DAY)
-    assert new and diary.title == "불판 너머의 웃음" and diary.lines == LINES and diary.log_count == 1
+    assert new and diary.title == "불판 너머의 웃음" and diary.paragraphs == PARAS and diary.log_count == 1
     call = fake_gemini.calls[-1]
     assert call["config"].system_instruction == prompts.DIARY_SYSTEM
     assert "친구랑 삼겹살 먹었다" in call["contents"][0]  # 사용자가 쓴 원문도 전달
@@ -106,11 +129,11 @@ async def test_write_again_when_logs_change_or_forced(services, fake_gemini, fix
     await services.diary.write(DAY)
 
     await add(services, fake_gemini, text="밤 산책", event_time="2026-12-09T22:00:00+09:00", ai_summary="밤 산책")
-    fake_gemini.models.responses.append({"title": "두 번째", "lines": LINES})
+    fake_gemini.models.responses.append({"title": "두 번째", "paragraphs": PARAS})
     diary, new = await services.diary.write(DAY)
     assert new and diary.title == "두 번째" and diary.log_count == 2
 
-    fake_gemini.models.responses.append({"title": "세 번째", "lines": LINES})
+    fake_gemini.models.responses.append({"title": "세 번째", "paragraphs": PARAS})
     diary, new = await services.diary.write(DAY, force=True)
     assert new and diary.title == "세 번째"
     assert (await services.repo.get_diary("2026-12-09")).title == "세 번째"  # 하루 1편, 덮어씀
@@ -137,8 +160,8 @@ async def test_deleted_logs_not_used(services, fake_gemini, fixed_today):
 def test_format_diary():
     from app.db.models import Diary
 
-    d = Diary(day="2026-12-09", title="겨울밤", body="첫 줄\n\n둘째 줄", log_count=1, created_at="x", updated_at="x")
-    assert format_diary(d) == "📖 2026년 12월 9일 수요일\n\n〈겨울밤〉\n\n첫 줄\n둘째 줄"
+    d = Diary(day="2026-12-09", title="겨울밤", body="첫 문단.\n\n둘째 문단.", log_count=1, created_at="x", updated_at="x")
+    assert format_diary(d) == "📖 2026년 12월 9일 수요일\n\n「겨울밤」\n\n첫 문단.\n\n둘째 문단."
 
 
 # ── 아침 정기 전송 ───────────────────────────
@@ -259,7 +282,7 @@ async def test_bot_diary_defaults_to_yesterday_when_today_empty(logic, messenger
     await logic.wait_background()
     assert messenger.sent[-1]["text"] == "✍️ 12월 9일 일기를 쓰는 중이에요…"
     edit = messenger.edited[-1]
-    assert edit["text"].startswith("📖 2026년 12월 9일 수요일\n\n〈불판 너머의 웃음〉")
+    assert edit["text"].startswith("📖 2026년 12월 9일 수요일\n\n「불판 너머의 웃음」")
     assert edit["reply_markup"].inline_keyboard[0][0].callback_data == "y:r:2026-12-09"
 
 
@@ -273,14 +296,14 @@ async def test_bot_diary_today_when_today_has_logs(logic, messenger, services, f
 
 async def test_bot_diary_rewrite_button(logic, messenger, services, fake_gemini, fixed_today):
     await add(services, fake_gemini)
-    fake_gemini.models.responses.extend([DIARY, {"title": "다시 쓴 일기", "lines": LINES}])
+    fake_gemini.models.responses.extend([DIARY, {"title": "다시 쓴 일기", "paragraphs": PARAS}])
     await logic.diary(CHAT, "어제")
     await logic.wait_background()
     msg_id = messenger.edited[-1]["message_id"]
     assert await logic.on_callback(CHAT, msg_id, "y:r:2026-12-09") is None
     await logic.wait_background()
     assert messenger.edited[-2]["text"] == "✍️ 일기를 다시 쓰는 중이에요…"
-    assert "〈다시 쓴 일기〉" in messenger.edited[-1]["text"]
+    assert "「다시 쓴 일기」" in messenger.edited[-1]["text"]
     assert await logic.on_callback(CHAT, msg_id, "y:r:bad") == "알 수 없는 버튼이에요."
 
 
@@ -336,7 +359,7 @@ async def test_api_diary_flow(client, services, fake_gemini, fixed_today, monkey
     r = await client.get("/api/v1/diary/2026-12-09", headers=AUTH)
     assert r.json()["stale"] is True and r.json()["log_count"] == 2
 
-    fake_gemini.models.responses.append({"title": "새로", "lines": LINES})
+    fake_gemini.models.responses.append({"title": "새로", "paragraphs": PARAS})
     r = await client.post("/api/v1/diary/2026-12-09?force=true", headers=AUTH)
     assert r.json()["diary"]["title"] == "새로" and r.json()["stale"] is False
 

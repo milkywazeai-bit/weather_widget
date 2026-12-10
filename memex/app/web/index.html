@@ -95,8 +95,11 @@ header { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, v
 
 /* 일기 */
 .diary { padding: 14px 16px; }
-.diary-title { margin: 8px 0 6px; font-size: 17px; font-weight: 700; }
-.diary-body { margin: 0; font-family: "Nanum Myeongjo", "Noto Serif KR", "AppleMyungjo", serif; font-size: 16px; line-height: 1.85; white-space: pre-wrap; word-break: keep-all; }
+.diary-title { margin: 12px 0 14px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.diary-body { font-family: "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", "AppleMyungjo", serif;
+  font-size: 16px; line-height: 1.75; letter-spacing: -0.01em; word-break: keep-all; overflow-wrap: anywhere; }
+.diary-body p { margin: 0 0 1.1em; text-wrap: pretty; }
+.diary-body p:last-child { margin-bottom: 0; }
 
 /* 타임라인 */
 .group-title { font-weight: 700; margin: 22px 2px 8px; display: flex; align-items: baseline; gap: 8px; }
@@ -812,12 +815,18 @@ function showDiary(res) {
   }
   box.className = "";
   fill(box, [
-    h("p", { class: "diary-title" }, `〈${res.diary.title}〉`),
-    h("p", { class: "diary-body" }, res.diary.body),
+    h("p", { class: "diary-title" }, res.diary.title),
+    h("div", { class: "diary-body" }, diaryParagraphs(res.diary.body).map((t) => h("p", {}, t))),
     res.stale ? h("p", { class: "sub small" }, "일기를 쓴 뒤 기록이 바뀌었어요. '다시 쓰기'로 새로 쓸 수 있어요.") : null,
   ]);
   btn.textContent = "다시 쓰기";
   btn.disabled = false;
+}
+
+// 빈 줄로 나뉜 문단 (예전 일기는 한 줄 = 한 문단)
+function diaryParagraphs(body) {
+  const parts = /\n\s*\n/.test(body) ? body.split(/\n\s*\n/) : body.split("\n");
+  return parts.map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
 async function loadDiary() {

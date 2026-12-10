@@ -96,8 +96,14 @@ class Diary(BaseModel):
     updated_at: str
 
     @property
-    def lines(self) -> list[str]:
-        return [line for line in self.body.splitlines() if line.strip()]
+    def paragraphs(self) -> list[str]:
+        """문단 목록. 빈 줄로 나뉘어 있고, 예전 일기(빈 줄 없음)는 한 줄을 한 문단으로."""
+        import re
+
+        if re.search(r"\n\s*\n", self.body):
+            parts = re.split(r"\n\s*\n", self.body)
+            return [" ".join(p.split()) for p in parts if p.strip()]
+        return [line.strip() for line in self.body.splitlines() if line.strip()]
 
 
 class CategorySuggestion(BaseModel):

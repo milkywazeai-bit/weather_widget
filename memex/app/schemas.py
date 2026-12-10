@@ -57,7 +57,7 @@ class AIDailySummary(BaseModel):
 class AIDiary(BaseModel):
     focus: list[str] = Field(description="일기의 중심으로 고른 기록 1~2개 (짧은 설명). 일기는 이것만으로 쓴다")
     title: str = Field(description="일기 제목. 그날의 한 장면을 담은 짧은 구절 (15자 이내)")
-    lines: list[str] = Field(description="일기 본문 6~8줄. 각 줄은 한두 문장의 자연스러운 한국어")
+    paragraphs: list[str] = Field(description="일기 본문 2~3개 문단. 각 문단은 같은 흐름의 2~3문장, 전체 6~8문장")
 
 
 class AICategorySuggestion(BaseModel):
