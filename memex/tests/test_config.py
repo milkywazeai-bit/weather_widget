@@ -136,9 +136,10 @@ def test_parse_routines_env_without_text():
     assert parse_routines_env(" ; ; ") == []
 
 
-def test_routine_rejects_unknown_category():
-    with pytest.raises(ValidationError):
-        Routine(label="x", text="x", category="음식")
+def test_routine_category_checked_at_runtime():
+    """카테고리는 DB 에서 늘거나 줄기 때문에 설정 단계에서는 막지 않는다 (없으면 실행 시 AI 분류)."""
+    assert Routine(label="x", text="x", category=" 골프 ").category == "골프"
+    assert Routine(label="x", text="x", category="  ").category is None
 
 
 def test_routines_file_must_be_list(tmp_path):

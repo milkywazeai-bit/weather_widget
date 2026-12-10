@@ -8,6 +8,7 @@ import pytest
 from app.config import Settings
 from app.db.repository import Repository
 from app.server import AppServices, create_app
+from app.services.categories import CategoryRegistry
 from app.services.gemini_service import GeminiService
 from app.services.ingestion_service import IngestionService
 from app.services.media_storage import MediaStorage
@@ -53,9 +54,12 @@ def settings(tmp_path, monkeypatch):
 async def svc(db, settings, gemini_client):
     repo = Repository(db, KST)
     media = MediaStorage(settings.media_dir)
-    gemini = GeminiService(gemini_client, model="m", tz=KST)
-    ingestion = IngestionService(repo, media, gemini, KST)
-    return AppServices(settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion)
+    categories = CategoryRegistry(repo)
+    await categories.refresh()
+    gemini = GeminiService(gemini_client, model="m", tz=KST, categories=categories)
+    ingestion = IngestionService(repo, media, gemini, KST, categories=categories)
+    return AppServices(settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion,
+                       categories=categories)
 
 
 @pytest.fixture

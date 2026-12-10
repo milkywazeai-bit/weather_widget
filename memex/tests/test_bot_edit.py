@@ -52,7 +52,7 @@ def buttons(markup):
 @pytest.mark.parametrize(
     "data, expected",
     [("c:12", ("c", 12, None)), ("s:12:6", ("s", 12, 6)), ("d:3", ("d", 3, None)), ("u:3", ("u", 3, None)),
-     ("b:3", ("b", 3, None)), ("s:12:7", None), ("s:12", None), ("c:12:1", None), ("x:1", None),
+     ("b:3", ("b", 3, None)), ("s:12:99", ("s", 12, 99)), ("s:12", None), ("c:12:1", None), ("x:1", None),
      ("c:abc", None), ("", None), (None, None)],
 )
 def test_parse_callback(data, expected):
@@ -88,8 +88,10 @@ async def test_change_category_one_touch(logic, services, fake_gemini, messenger
     assert labels[0] == "✔ 🍚 식사"  # 현재 카테고리 표시
     assert len(labels) == 8 and labels[-1] == "↩️ 취소"
 
-    # 2) [💪 운동/신체] 한 번 탭
-    notice = await logic.on_callback(CHAT, msg_id, f"s:{log.id}:1")
+    # 2) [💪 운동/신체] 한 번 탭 (버튼에는 카테고리 id 가 들어 있다)
+    target = services.categories.get("운동/신체")
+    assert (f"💪 운동/신체", f"s:{log.id}:{target.id}") in [b for row in rows for b in row]
+    notice = await logic.on_callback(CHAT, msg_id, f"s:{log.id}:{target.id}")
     assert notice == "📂 '운동/신체'(으)로 바꿨어요"
     assert (await services.repo.get_life_log(log.id)).category == "운동/신체"
     last = messenger.edited[-1]
@@ -136,6 +138,7 @@ async def test_deleted_log_cannot_change_category(logic, services, fake_gemini):
     await logic.on_callback(CHAT, msg_id, f"d:{log.id}")
     assert await logic.on_callback(CHAT, msg_id, f"c:{log.id}") == "삭제된 기록이에요."
     assert await logic.on_callback(CHAT, msg_id, f"s:{log.id}:2") == "삭제된 기록은 바꿀 수 없어요."
+    assert await logic.on_callback(CHAT, msg_id, f"s:{log.id}:999") == "지금은 쓰지 않는 카테고리예요."
 
 
 async def test_callback_for_other_message_is_rejected(logic, services, fake_gemini):

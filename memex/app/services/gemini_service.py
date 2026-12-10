@@ -21,8 +21,9 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app.db.models import LifeLog
-from app.schemas import AIAnalysis, AIDailySummary, AIEditResult
+from app.schemas import AIDailySummary, schemas_for
 from app.services import prompts
+from app.services.categories import CategoryRegistry
 from app.services.ai_parser import (
     AIResponseError,
     ParsedAnalysis,
@@ -98,11 +99,17 @@ class GeminiService:
         model: str,
         tz: ZoneInfo,
         parse_attempts: int = 2,
+        categories: CategoryRegistry | None = None,
     ):
         self._client = client
         self.model = model
         self.tz = tz
         self.parse_attempts = max(1, parse_attempts)
+        # 사용 중인 카테고리 목록 (승인으로 바뀌면 다음 호출부터 자동 반영)
+        self.categories = categories or CategoryRegistry.static_base()
+
+    def _schemas(self):
+        return schemas_for(tuple(self.categories.names))
 
     async def _generate(
         self,
@@ -157,11 +164,11 @@ class GeminiService:
         contents.extend(types.Part.from_bytes(data=m.data, mime_type=m.mime_type) for m in req.media)
         return await self._generate(
             contents=contents,
-            system_instruction=prompts.ANALYSIS_SYSTEM,
-            schema=AIAnalysis,
+            system_instruction=prompts.analysis_system(self.categories.guide()),
+            schema=self._schemas().analysis,
             temperature=0.2,
             parse=lambda text: parse_analysis(
-                text, tz=self.tz, fallback_time=base_time, fallback_text=req.text
+                text, tz=self.tz, fallback_time=base_time, fallback_text=req.text, categories=self.categories
             ),
         )
 
@@ -174,10 +181,10 @@ class GeminiService:
         prompt = prompts.build_edit_prompt(logs=logs, instruction=instruction, now=now, tz=self.tz)
         return await self._generate(
             contents=[prompt],
-            system_instruction=prompts.EDIT_SYSTEM,
-            schema=AIEditResult,
+            system_instruction=prompts.edit_system(self.categories.guide()),
+            schema=self._schemas().edit,
             temperature=0.1,
-            parse=lambda text: parse_edit(text, current=logs, tz=self.tz),
+            parse=lambda text: parse_edit(text, current=logs, tz=self.tz, categories=self.categories),
         )
 
     # ── ③ 하루 3줄 회고 ─────────────────────────

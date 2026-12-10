@@ -19,6 +19,7 @@
 | 5 | REST API + 인증 | ✅ 완료 |
 | 6 | 텔레그램 입력 (글·음성·사진·앨범·루틴, 오늘 요약·최근 5개) | ✅ 완료 |
 | 7 | 텔레그램 수정·조회 (버튼·답장 수정·검색·재시도·백업) | ✅ 완료 |
+| 7.5 | 카테고리 늘리기·합치기 (AI 가 제안 → 내가 승인) | 🔨 진행 중 (저장 구조 완료) |
 | 8 | 웹 타임라인 뷰어 | ⏳ |
 | 8.5 | 구글 드라이브 자동 백업 | ⏳ |
 | 9 | 실제 기기 테스트 · 최종 안내 | ⏳ |
@@ -128,7 +129,7 @@ python main.py
 | `/export` | 전체 기록을 Markdown(읽기용) + JSON(복원용) 파일로 받기 |
 
 **고치기**
-- ✅ 메시지 아래 `[📂 카테고리 변경]` → 7개 중 하나 탭, `[🗑️ 삭제]` → 바로 삭제 (`[↩️ 되돌리기]` 로 복구 가능)
+- ✅ 메시지 아래 `[📂 카테고리 변경]` → 지금 쓰는 카테고리 중 하나 탭, `[🗑️ 삭제]` → 바로 삭제 (`[↩️ 되돌리기]` 로 복구 가능)
 - ✅ 메시지를 길게 눌러 **답장** 으로 "점심 아니고 아침이야", "금액 12,000원 추가해줘", "누구랑 먹었는지 추가: 아내" 처럼 보내면 AI 가 그 기록만 고칩니다.
   봇 메시지에 대한 답장은 항상 '수정'으로만 처리되고 새 기록이 되지 않습니다.
 
@@ -175,11 +176,11 @@ memex/
 ├── config/routines.json     # 원터치 루틴 버튼
 ├── app/
 │   ├── config.py            # .env · 루틴 설정 로드
-│   ├── constants.py         # 7개 카테고리 등 고정 값
+│   ├── constants.py         # 기본 카테고리 7개, 상태값 등 고정 값
 │   ├── timeutil.py          # 한국 시간(KST) 처리
 │   ├── db/                  # SQLite 저장소 (모든 SQL은 repository.py 에만)
 │   ├── schemas.py           # AI 출력 형식(JSON 스키마)
-│   ├── services/            # 파일 보관 · AI 분류(gemini_service, prompts, ai_parser) · 수집 파이프라인(ingestion_service) · 사진 정보(photo_metadata)
+│   ├── services/            # 파일 보관 · AI 분류(gemini_service, prompts, ai_parser) · 수집 파이프라인(ingestion_service) · 사진 정보(photo_metadata) · 카테고리 목록(categories)
 │   ├── formatting.py        # "✅ [식사] 12:15 | …" 메시지 형식
 │   ├── bot/                 # 텔레그램 봇 (telegram_bot 연결부 · logic 동작 · album_buffer 앨범 묶음)
 │   ├── server.py            # 앱 조립 (DB·서비스·웹서버 시작/종료)

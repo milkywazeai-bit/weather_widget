@@ -1,7 +1,7 @@
 """Gemini 응답(JSON 문자열)을 해석·정리한다.
 
 원칙: **AI 가 형식을 조금 틀려도 기록은 최대한 살린다.**
-- 모르는 카테고리 → 비슷한 대분류로 맞추고, 그래도 모르면 ``기타/메모``
+- 모르는 카테고리 → 사용 중인 비슷한 카테고리로 맞추고, 그래도 모르면 ``기타/메모``
 - 이상한 시각 → 기준 시각(촬영 시각 또는 전송 시각)
 - 범위를 벗어난 감정 점수 → null (억지로 감정을 만들지 않음)
 - 금액 "12,000원", "1.2만원" → 정수
@@ -16,13 +16,16 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.constants import CATEGORIES, DEFAULT_CATEGORY
 from app.db.models import LifeLog, NewLifeLog
+from app.services.categories import CategoryRegistry
 from app.timeutil import normalize_iso
 
 MAX_TAGS = 6
 MAX_SUMMARY_LEN = 300
 MAX_ITEM_LEN = 60
+
+
+_BASE = CategoryRegistry.static_base()
 
 
 class AIResponseError(ValueError):
@@ -54,41 +57,8 @@ def extract_json(text: str | None) -> Any:
 
 # ── 필드 정리 ────────────────────────────────────
 
-_CATEGORY_ALIASES: dict[str, str] = {}
-for _cat in CATEGORIES:
-    for _part in _cat.split("/"):
-        _CATEGORY_ALIASES.setdefault(_part, _cat)
-_CATEGORY_ALIASES.update(
-    {
-        "음식": "식사",
-        "식단": "식사",
-        "건강": "운동/신체",
-        "수면": "운동/신체",
-        "감정": "감정/생각",
-        "회고": "감정/생각",
-        "업무": "일정/업무",
-        "쇼핑": "소비/장소",
-        "지출": "소비/장소",
-        "여행": "소비/장소",
-        "취미": "취미/문화",
-        "독서": "취미/문화",
-        "메모": "기타/메모",
-    }
-)
-
-
-def normalize_category(value: Any) -> str:
-    if not isinstance(value, str):
-        return DEFAULT_CATEGORY
-    text = re.sub(r"\s*/\s*", "/", value.strip())
-    if text in CATEGORIES:
-        return text
-    if text in _CATEGORY_ALIASES:
-        return _CATEGORY_ALIASES[text]
-    for part in text.split("/"):
-        if part in _CATEGORY_ALIASES:
-            return _CATEGORY_ALIASES[part]
-    return DEFAULT_CATEGORY
+def normalize_category(value: Any, categories: CategoryRegistry | None = None) -> str:
+    return (categories or _BASE).normalize(value)
 
 
 def _clean_str(value: Any, max_len: int) -> str | None:
@@ -175,10 +145,11 @@ def normalize_entry(
     tz: ZoneInfo,
     fallback_time: str,
     fallback_text: str | None = None,
+    categories: CategoryRegistry | None = None,
 ) -> NewLifeLog:
     if not isinstance(data, dict):
         raise AIResponseError("사건 항목이 객체가 아닙니다")
-    category = normalize_category(data.get("category"))
+    category = normalize_category(data.get("category"), categories)
     mood_score = normalize_mood_score(data.get("mood_score"))
     return NewLifeLog(
         event_time=normalize_iso(data.get("event_time"), tz, fallback_time),
@@ -209,8 +180,10 @@ def parse_analysis(
     tz: ZoneInfo,
     fallback_time: str,
     fallback_text: str | None = None,
+    categories: CategoryRegistry | None = None,
 ) -> ParsedAnalysis:
     """분류 응답 → 저장할 기록 목록 (최소 1건)."""
+    fallback_category = (categories or _BASE).fallback
     data = extract_json(text)
     if isinstance(data, list):  # entries 배열만 돌려준 경우
         data = {"entries": data}
@@ -226,7 +199,7 @@ def parse_analysis(
         raw_entries = []
 
     entries = [
-        normalize_entry(e, tz=tz, fallback_time=fallback_time, fallback_text=source_text)
+        normalize_entry(e, tz=tz, fallback_time=fallback_time, fallback_text=source_text, categories=categories)
         for e in raw_entries
         if isinstance(e, dict)
     ]
@@ -237,8 +210,8 @@ def parse_analysis(
         entries = [
             NewLifeLog(
                 event_time=fallback_time,
-                category=DEFAULT_CATEGORY,
-                ai_summary=_fallback_summary(source_text, DEFAULT_CATEGORY),
+                category=fallback_category,
+                ai_summary=_fallback_summary(source_text, fallback_category),
             )
         ]
     return ParsedAnalysis(raw_transcript=transcript, entries=entries)
@@ -267,7 +240,9 @@ class ParsedEdit:
     reply: str
 
 
-def parse_edit(text: str | None, *, current: list[LifeLog], tz: ZoneInfo) -> ParsedEdit:
+def parse_edit(
+    text: str | None, *, current: list[LifeLog], tz: ZoneInfo, categories: CategoryRegistry | None = None
+) -> ParsedEdit:
     """답장 수정 응답 → 기록별로 **실제로 바뀐 필드만** 추린다."""
     data = extract_json(text)
     if not isinstance(data, dict):
@@ -293,6 +268,7 @@ def parse_edit(text: str | None, *, current: list[LifeLog], tz: ZoneInfo) -> Par
             tz=tz,
             fallback_time=log.event_time,
             fallback_text=log.ai_summary,
+            categories=categories,
         )
         diff = {
             name: getattr(new, name)

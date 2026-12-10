@@ -23,6 +23,7 @@ from app.config import Routine
 from app.constants import STATUS_FAILED, STATUS_PENDING, STATUS_PROCESSED
 from app.db.models import LifeLog, LifeLogQuery, NewLifeLog, RawInput
 from app.db.repository import Repository
+from app.services.categories import CategoryRegistry
 from app.services.gemini_service import AIError, AnalysisRequest, GeminiService, MediaPart
 from app.services.media_storage import MediaStorage, ext_for, mime_for
 from app.services.photo_metadata import extract_metadata, prepare_for_ai
@@ -56,11 +57,13 @@ class IngestionService:
         tz: ZoneInfo,
         *,
         max_concurrency: int = 2,
+        categories: CategoryRegistry | None = None,
     ):
         self.repo = repo
         self.media = media
         self.gemini = gemini
         self.tz = tz
+        self.categories = categories or (gemini.categories if gemini else CategoryRegistry.static_base())
         self._ai_slots = asyncio.Semaphore(max_concurrency)  # Gemini 동시 호출 제한
         self._tasks: set[asyncio.Task] = set()
         self._in_flight: set[int] = set()
@@ -229,14 +232,18 @@ class IngestionService:
             telegram_message_id=telegram_message_id,
             extra_metadata={"routine": routine.label},
         )
-        if routine.category is None:
+        # 루틴에 적힌 카테고리가 병합됐으면 합쳐진 곳으로, 아예 없으면 AI 가 분류
+        category = self.categories.resolve(routine.category) if routine.category else None
+        if routine.category and category is None:
+            logger.warning("루틴 '%s' 의 카테고리 '%s' 가 없어 AI 로 분류합니다", routine.label, routine.category)
+        if category is None:
             if wait:
                 return await self.process(raw.id)
             self.submit(raw.id, on_done=on_done)
             return raw
         entry = NewLifeLog(
             event_time=raw.recorded_at,
-            category=routine.category,
+            category=category,
             ai_summary=routine.text,
             sub_tags=routine.tags,
             extra_metadata={"routine": routine.label},

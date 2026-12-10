@@ -71,3 +71,31 @@ class LifeLogQuery(BaseModel):
     order: str = "desc"  # event_time 기준 "desc"(최신순) | "asc"
     limit: int = Field(default=50, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
+
+
+class Category(BaseModel):
+    id: int
+    name: str
+    emoji: str
+    description: str
+    sort_order: int
+    is_active: bool = True
+    is_base: bool = False
+    merged_into: str | None = None
+
+
+class CategorySuggestion(BaseModel):
+    id: int
+    kind: str  # add | merge
+    name: str
+    target: str | None = None
+    emoji: str | None = None
+    description: str | None = None
+    reason: str
+    match_tags: list[str] = Field(default_factory=list)
+    sample_count: int = 0
+    status: str = "pending"
+    bot_message_id: int | None = None
+    moved_count: int | None = None
+    created_at: str
+    decided_at: str | None = None

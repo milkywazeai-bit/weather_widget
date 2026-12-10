@@ -4,7 +4,8 @@ import pytest
 from google.genai import errors as genai_errors
 
 from app.db.models import LifeLog
-from app.schemas import AIAnalysis, AIDailySummary, AIEditResult
+from app.constants import BASE_CATEGORY_NAMES
+from app.schemas import AIDailySummary, schemas_for
 from app.services.gemini_service import AIError, AnalysisRequest, GeminiService, MediaPart, create_client
 from app.timeutil import get_tz
 from tests.fakes import FakeGeminiClient
@@ -38,7 +39,9 @@ async def test_analyze_text_request_shape():
     assert call["model"] == "gemini-2.5-flash"
     config = call["config"]
     assert config.response_mime_type == "application/json"
-    assert config.response_schema is AIAnalysis  # Pydantic 스키마 강제
+    assert config.response_schema is schemas_for(BASE_CATEGORY_NAMES).analysis  # Pydantic 스키마 강제
+    category = config.response_schema.model_json_schema()["$defs"]["AIEntry"]["properties"]["category"]
+    assert category["enum"] == ["식사", "운동/신체", "감정/생각", "일정/업무", "소비/장소", "취미/문화", "기타/메모"]
     assert "식사" in config.system_instruction and "기타/메모" in config.system_instruction
     (prompt,) = call["contents"]
     assert "2026-12-10T22:10:00+09:00 (목요일)" in prompt  # 요일 포함 → "어제", "지난 금요일" 추론
@@ -136,7 +139,7 @@ async def test_edit_request_and_result():
     result = await svc.edit(logs=[log], instruction="금액 12,000원 추가해줘", now=REC)
     assert result.changes == {7: {"amount": 12000}}
     call = client.calls[0]
-    assert call["config"].response_schema is AIEditResult
+    assert call["config"].response_schema is schemas_for(BASE_CATEGORY_NAMES).edit
     prompt = call["contents"][0]
     assert "금액 12,000원 추가해줘" in prompt
     assert '"index": 1' in prompt and "점심 칼국수" in prompt

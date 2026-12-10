@@ -7,13 +7,16 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 import aiosqlite
 
+from app.constants import BASE_CATEGORIES
+
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS raw_inputs (
@@ -61,6 +64,38 @@ CREATE TABLE IF NOT EXISTS life_logs (
 CREATE INDEX IF NOT EXISTS idx_logs_event_time  ON life_logs(is_deleted, event_time);
 CREATE INDEX IF NOT EXISTS idx_logs_raw_input   ON life_logs(raw_input_id);
 CREATE INDEX IF NOT EXISTS idx_logs_bot_message ON life_logs(bot_message_id);
+
+-- v2: 카테고리를 코드 고정값 대신 DB 에서 관리 (AI 제안 + 사용자 승인으로 추가·병합)
+CREATE TABLE IF NOT EXISTS categories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL UNIQUE,
+    emoji       TEXT    NOT NULL,
+    description TEXT    NOT NULL,           -- AI 분류 프롬프트에 들어가는 설명
+    sort_order  INTEGER NOT NULL,
+    is_active   INTEGER NOT NULL DEFAULT 1,
+    is_base     INTEGER NOT NULL DEFAULT 0, -- 기획서 기본 7개
+    merged_into TEXT,                       -- 병합되어 사라졌다면 어디로 합쳐졌는지 (과거 통계 추적용)
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS category_suggestions (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind           TEXT    NOT NULL,          -- add(새 카테고리) | merge(name 을 target 으로 합치기)
+    name           TEXT    NOT NULL,
+    target         TEXT,
+    emoji          TEXT,
+    description    TEXT,
+    reason         TEXT    NOT NULL,
+    match_tags     TEXT    NOT NULL DEFAULT '[]',
+    sample_count   INTEGER NOT NULL DEFAULT 0,
+    status         TEXT    NOT NULL DEFAULT 'pending',  -- pending | accepted | rejected
+    bot_message_id INTEGER,
+    moved_count    INTEGER,
+    created_at     TEXT    NOT NULL,
+    decided_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_suggestions_status ON category_suggestions(status);
 """
 
 
@@ -92,10 +127,27 @@ class Database:
         await self.conn.executescript(SCHEMA_SQL)
         async with self.conn.execute("PRAGMA user_version") as cur:
             (version,) = await cur.fetchone()
+        await self._seed_categories()
         if version < SCHEMA_VERSION:
             # 추후 스키마 변경 시 여기서 버전별 ALTER TABLE 을 수행한다.
+            # v1 → v2: 새 표(categories 등)는 위 CREATE IF NOT EXISTS 와 기본값 채우기로 충분
             await self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         await self.conn.commit()
+
+    async def _seed_categories(self) -> None:
+        """categories 표가 비어 있으면 기본 7개로 채운다."""
+        async with self.conn.execute("SELECT COUNT(*) FROM categories") as cur:
+            (count,) = await cur.fetchone()
+        if count:
+            return
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        await self.conn.executemany(
+            """
+            INSERT INTO categories (name, emoji, description, sort_order, is_active, is_base, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 1, 1, ?, ?)
+            """,
+            [(name, emoji, desc, i, now, now) for i, (name, emoji, desc) in enumerate(BASE_CATEGORIES)],
+        )
 
     async def close(self) -> None:
         if self._conn is not None:

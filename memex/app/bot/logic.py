@@ -13,8 +13,7 @@ from typing import Any, Protocol
 from app.bot.album_buffer import DEFAULT_DELAY, AlbumBuffer, AlbumState
 from app.bot.keyboards import BTN_RECENT, BTN_TODAY, category_keyboard, main_keyboard, parse_callback, result_keyboard
 from app.db.models import LifeLog
-from app.constants import CATEGORIES
-from app.formatting import CATEGORY_EMOJI, WEEKDAYS, format_list_line, format_log_line, format_saved_message, hhmm
+from app.formatting import WEEKDAYS, format_list_line, format_log_line, format_saved_message, hhmm
 from app.server import AppServices
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import OnDone, ProcessResult
@@ -231,13 +230,18 @@ class BotLogic:
         if action == "c":  # 카테고리 고르기 화면
             if log.is_deleted:
                 return "삭제된 기록이에요."
-            await self.render_bot_message(chat_id, message_id, reply_markup=category_keyboard(log))
+            await self.render_bot_message(
+                chat_id, message_id, reply_markup=category_keyboard(log, self.svc.categories.active)
+            )
             return None
         if action == "b":  # 취소
             await self.render_bot_message(chat_id, message_id)
             return None
         if action == "s":  # 카테고리 설정
-            category = CATEGORIES[extra]
+            target = self.svc.categories.by_id(extra)
+            if target is None or not target.is_active:
+                return "지금은 쓰지 않는 카테고리예요."
+            category = target.name
             updated = await self.svc.repo.update_life_log(log_id, category=category)
             if updated is None:
                 return "삭제된 기록은 바꿀 수 없어요."
@@ -340,7 +344,7 @@ class BotLogic:
             return
         out = [f"{title} 기록 {len(logs)}건", ""]
         for log in logs:
-            out.append(f"{CATEGORY_EMOJI.get(log.category, '•')} {hhmm(log.event_time, self.tz)} {log.ai_summary}")
+            out.append(f"{self.svc.categories.emoji(log.category)} {hhmm(log.event_time, self.tz)} {log.ai_summary}")
         out.append("")
         if lines:
             out.append("📝 하루 회고")

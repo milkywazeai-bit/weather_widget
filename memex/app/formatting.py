@@ -12,16 +12,6 @@ from app.timeutil import parse_iso
 
 WEEKDAYS = "월화수목금토일"
 
-CATEGORY_EMOJI = {
-    "식사": "🍚",
-    "운동/신체": "💪",
-    "감정/생각": "💭",
-    "일정/업무": "📅",
-    "소비/장소": "🛍️",
-    "취미/문화": "🎨",
-    "기타/메모": "📝",
-}
-
 
 def hhmm(iso: str, tz: ZoneInfo) -> str:
     return parse_iso(iso, tz).strftime("%H:%M")

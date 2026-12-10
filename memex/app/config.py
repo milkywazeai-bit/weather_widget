@@ -19,7 +19,6 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.constants import CATEGORIES
 from app.timeutil import get_tz
 
 logger = logging.getLogger(__name__)
@@ -35,7 +34,7 @@ class Routine(BaseModel):
     label: str = Field(min_length=1, description="버튼에 보이는 글자 (예: ☕ 모닝커피)")
     text: str = Field(min_length=1, description="기록될 문장 (예: 모닝커피 마심)")
     category: str | None = Field(
-        default=None, description="지정하면 AI 없이 이 카테고리로 즉시 기록"
+        default=None, description="지정하면 AI 없이 이 카테고리로 즉시 기록 (없는 카테고리면 AI 분류)"
     )
     tags: list[str] = Field(default_factory=list)
 
@@ -49,10 +48,10 @@ class Routine(BaseModel):
 
     @field_validator("category")
     @classmethod
-    def _check_category(cls, v: str | None) -> str | None:
-        if v is not None and v not in CATEGORIES:
-            raise ValueError(f"카테고리는 {', '.join(CATEGORIES)} 중 하나여야 합니다: {v!r}")
-        return v
+    def _strip_category(cls, v: str | None) -> str | None:
+        # 카테고리 이름이 맞는지는 실행 시 DB 목록으로 확인한다 (목록이 늘거나 줄 수 있으므로).
+        # 없는 카테고리면 AI 가 분류한다.
+        return v.strip() or None if v is not None else None
 
 
 def parse_routines_env(value: str) -> list[Routine]:

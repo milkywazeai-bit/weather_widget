@@ -24,8 +24,8 @@ from app.api.schemas import (
     LogListResponse,
     LogPatch,
 )
-from app.constants import CATEGORIES, STATUS_FAILED, STATUS_PROCESSED
-from app.db.models import LifeLog, LifeLogQuery
+from app.constants import STATUS_FAILED, STATUS_PROCESSED
+from app.db.models import Category, LifeLog, LifeLogQuery
 from app.formatting import format_saved_message
 from app.server import AppServices
 from app.services.export_service import export_json, export_markdown
@@ -195,8 +195,8 @@ async def list_logs(
     size: int = Query(50, ge=1, le=200),
 ):
     tz = svc.settings.tz
-    if category and category not in CATEGORIES:
-        raise _bad_request(f"카테고리는 {', '.join(CATEGORIES)} 중 하나여야 해요.")
+    if category and svc.categories.get(category) is None:
+        raise _bad_request(f"카테고리는 {', '.join(svc.categories.names)} 중 하나여야 해요.")
     if start_date and end_date and start_date > end_date:
         raise _bad_request("시작 날짜가 끝 날짜보다 늦어요.")
     query = LifeLogQuery(
@@ -234,8 +234,8 @@ async def patch_log(log_id: int, patch: LogPatch, svc: AppServices = Depends(ser
     for key in _NOT_NULLABLE & changes.keys():
         if changes[key] is None:
             raise _bad_request(f"{key} 는 비울 수 없어요.")
-    if "category" in changes and changes["category"] not in CATEGORIES:
-        raise _bad_request(f"카테고리는 {', '.join(CATEGORIES)} 중 하나여야 해요.")
+    if "category" in changes and not svc.categories.is_active(changes["category"]):
+        raise _bad_request(f"카테고리는 {', '.join(svc.categories.names)} 중 하나여야 해요.")
     if "ai_summary" in changes:
         changes["ai_summary"] = changes["ai_summary"].strip()
         if not changes["ai_summary"]:
@@ -260,6 +260,12 @@ async def delete_log(log_id: int, svc: AppServices = Depends(services)):
     if not await svc.repo.soft_delete_life_log(log_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="기록을 찾을 수 없어요.")
     return {"id": log_id, "deleted": True, "message": "🗑️ 삭제 완료"}
+
+
+@api_router.get("/categories", response_model=list[Category])
+async def list_categories(svc: AppServices = Depends(services), include_inactive: bool = False):
+    """카테고리 목록 (웹 필터·색상용). include_inactive=true 면 병합돼 숨겨진 것도."""
+    return svc.categories.all if include_inactive else svc.categories.active
 
 
 # ── 하루 요약 / 내보내기 / 미디어 ───────────────

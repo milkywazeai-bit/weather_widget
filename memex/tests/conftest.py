@@ -33,6 +33,7 @@ async def repo(db, clock):
 
 from app.config import Settings  # noqa: E402
 from app.server import AppServices  # noqa: E402
+from app.services.categories import CategoryRegistry  # noqa: E402
 from app.services.gemini_service import GeminiService  # noqa: E402
 from app.services.ingestion_service import IngestionService  # noqa: E402
 from app.services.media_storage import MediaStorage  # noqa: E402
@@ -66,8 +67,11 @@ def app_settings(tmp_path, monkeypatch):
 async def services(db, app_settings, fake_gemini):
     repo = Repository(db, KST)
     media = MediaStorage(app_settings.media_dir)
-    gemini = GeminiService(fake_gemini, model="m", tz=KST)
-    ingestion = IngestionService(repo, media, gemini, KST)
-    svc = AppServices(settings=app_settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion)
+    categories = CategoryRegistry(repo)
+    await categories.refresh()
+    gemini = GeminiService(fake_gemini, model="m", tz=KST, categories=categories)
+    ingestion = IngestionService(repo, media, gemini, KST, categories=categories)
+    svc = AppServices(settings=app_settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion,
+                      categories=categories)
     yield svc
     await ingestion.shutdown(timeout=1)

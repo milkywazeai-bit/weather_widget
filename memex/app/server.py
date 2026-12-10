@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from app.config import Settings, get_settings
 from app.db.database import Database
 from app.db.repository import Repository
+from app.services.categories import CategoryRegistry
 from app.services.gemini_service import GeminiService, create_client
 from app.services.ingestion_service import IngestionService
 from app.services.media_storage import MediaStorage
@@ -31,6 +32,7 @@ class AppServices:
     media: MediaStorage
     gemini: GeminiService | None
     ingestion: IngestionService
+    categories: CategoryRegistry
 
 
 async def build_services(settings: Settings) -> AppServices:
@@ -39,13 +41,19 @@ async def build_services(settings: Settings) -> AppServices:
     tz = settings.tz
     repo = Repository(db, tz)
     media = MediaStorage(settings.media_dir)
+    categories = CategoryRegistry(repo)
+    await categories.refresh()
     gemini = (
-        GeminiService(create_client(settings.gemini_api_key), model=settings.gemini_model, tz=tz)
+        GeminiService(
+            create_client(settings.gemini_api_key), model=settings.gemini_model, tz=tz, categories=categories
+        )
         if settings.gemini_enabled
         else None
     )
-    ingestion = IngestionService(repo, media, gemini, tz)
-    return AppServices(settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion)
+    ingestion = IngestionService(repo, media, gemini, tz, categories=categories)
+    return AppServices(
+        settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion, categories=categories
+    )
 
 
 def create_app(settings: Settings | None = None, services: AppServices | None = None) -> FastAPI:

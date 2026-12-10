@@ -5,9 +5,7 @@ from __future__ import annotations
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 from app.config import Routine
-from app.constants import CATEGORIES
-from app.db.models import LifeLog
-from app.formatting import CATEGORY_EMOJI
+from app.db.models import Category, LifeLog
 
 BTN_TODAY = "📊 오늘 요약"
 BTN_RECENT = "🔎 최근 5개"
@@ -26,7 +24,8 @@ def main_keyboard(routines: list[Routine]) -> ReplyKeyboardMarkup:
 
 
 # ── 확인 메시지 아래 인라인 버튼 ─────────────────
-# 버튼 데이터는 64바이트 제한이 있어 짧게: c=카테고리 고르기, s=카테고리 설정, d=삭제, u=되돌리기, b=취소
+# 버튼 데이터는 64바이트 제한이 있어 짧게: c=카테고리 고르기, s=카테고리 설정(기록id:카테고리id), d=삭제,
+# u=되돌리기, b=취소
 
 
 def result_keyboard(logs: list[LifeLog]) -> InlineKeyboardMarkup | None:
@@ -47,14 +46,14 @@ def result_keyboard(logs: list[LifeLog]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(rows)
 
 
-def category_keyboard(log: LifeLog) -> InlineKeyboardMarkup:
-    """7개 대분류 (현재 카테고리는 ✔ 표시) + 취소."""
+def category_keyboard(log: LifeLog, categories: list[Category]) -> InlineKeyboardMarkup:
+    """사용 중인 카테고리 전체 (현재 카테고리는 ✔ 표시) + 취소."""
     buttons = [
         InlineKeyboardButton(
-            f"{'✔ ' if cat == log.category else ''}{CATEGORY_EMOJI[cat]} {cat}",
-            callback_data=f"s:{log.id}:{idx}",
+            f"{'✔ ' if c.name == log.category else ''}{c.emoji} {c.name}",
+            callback_data=f"s:{log.id}:{c.id}",
         )
-        for idx, cat in enumerate(CATEGORIES)
+        for c in categories
     ]
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     rows.append([InlineKeyboardButton("↩️ 취소", callback_data=f"b:{log.id}")])
@@ -73,7 +72,7 @@ def parse_callback(data: str | None) -> tuple[str, int, int | None] | None:
         extra = int(parts[2]) if len(parts) == 3 else None
     except ValueError:
         return None
-    if parts[0] == "s" and (extra is None or not 0 <= extra < len(CATEGORIES)):
+    if parts[0] == "s" and extra is None:
         return None
     if parts[0] != "s" and extra is not None:
         return None

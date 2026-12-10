@@ -10,18 +10,19 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
-CategoryLiteral = Literal["식사", "운동/신체", "감정/생각", "일정/업무", "소비/장소", "취미/문화", "기타/메모"]
 
 
 class AIEntry(BaseModel):
     event_time: str = Field(
         description="실제 사건 발생 시각. ISO 8601, 반드시 +09:00 포함 (예: 2026-12-10T12:15:00+09:00)"
     )
-    category: CategoryLiteral = Field(description="7개 대분류 중 하나")
+    category: str = Field(description="카테고리 목록 중 하나")
     ai_summary: str = Field(description="연대기에 표시할 1~2문장의 자연스러운 한국어 요약")
     sub_tags: list[str] = Field(description="한국어 태그 3~6개. 구체 명사 + 상위 범주 (예: 칼국수, 면류, 한식). # 없이")
     mood_score: int | None = Field(description="감정 1(매우 나쁨)~5(매우 좋음). 감정 단서가 없으면 null")
@@ -51,3 +52,39 @@ class AIEditResult(BaseModel):
 
 class AIDailySummary(BaseModel):
     lines: list[str] = Field(description="하루 회고 정확히 3줄. 각 줄은 자연스러운 한국어 한 문장")
+
+
+# ── 카테고리 목록에 맞춘 스키마 ─────────────────
+# 카테고리는 사용자 승인으로 늘거나 줄기 때문에, 그때그때 목록으로 "이 중 하나만" 을 강제한다.
+
+
+@dataclass(frozen=True)
+class AISchemas:
+    analysis: type[BaseModel]
+    edit: type[BaseModel]
+
+
+@lru_cache(maxsize=16)
+def schemas_for(categories: tuple[str, ...]) -> AISchemas:
+    category_type = Literal[categories]  # type: ignore[valid-type]
+    entry = create_model(
+        "AIEntry",
+        __base__=AIEntry,
+        category=(category_type, Field(description=f"다음 중 하나: {', '.join(categories)}")),
+    )
+    target = create_model(
+        "AIEditTarget",
+        __base__=AIEditTarget,
+        entry=(entry, Field(description="수정 지시를 반영한 기록 전체. 지시와 무관한 필드는 현재 값을 그대로 복사")),
+    )
+    analysis = create_model(
+        "AIAnalysis",
+        __base__=AIAnalysis,
+        entries=(list[entry], Field(description="추출한 사건 목록. 최소 1개. 성격이 다른 사건은 반드시 분리")),
+    )
+    edit = create_model(
+        "AIEditResult",
+        __base__=AIEditResult,
+        edits=(list[target], Field(description="수정할 기록들. 수정할 것이 없으면 빈 배열")),
+    )
+    return AISchemas(analysis=analysis, edit=edit)
