@@ -108,6 +108,7 @@ class Settings(BaseSettings):
 
     host: str = "127.0.0.1"
     port: int = 8000
+    public_url: str = ""  # 바깥에서 여는 웹 주소 (예: https://memex.1-2-3-4.sslip.io). /web 명령에서 안내
 
     # 구글 드라이브 백업 (8.5단계). 둘 다 있어야 켜진다
     google_client_id: str = ""

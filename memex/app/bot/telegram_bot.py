@@ -43,6 +43,7 @@ BOT_COMMANDS = [
     BotCommand("categories", "카테고리 현황"),
     BotCommand("suggest", "AI 에게 카테고리 정리 제안 받기"),
     BotCommand("backup", "구글 드라이브에 지금 백업"),
+    BotCommand("web", "웹 화면 주소와 접속 키"),
     BotCommand("start", "사용법과 버튼 다시 보기"),
 ]
 
@@ -105,6 +106,7 @@ class TelegramBot:
         app.add_handler(CommandHandler("categories", self._cmd_categories, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("suggest", self._cmd_suggest, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("backup", self._cmd_backup, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("web", self._cmd_web, filters=NEW_MESSAGES))
         app.add_handler(CallbackQueryHandler(self._on_callback))
         app.add_handler(MessageHandler(NEW_MESSAGES & (filters.VOICE | filters.AUDIO), self._on_voice))
         app.add_handler(MessageHandler(NEW_MESSAGES & filters.PHOTO, self._on_photo))
@@ -142,6 +144,9 @@ class TelegramBot:
 
     async def _cmd_suggest(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.suggest(update.effective_chat.id)
+
+    async def _cmd_web(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.web(update.effective_chat.id)
 
     async def _cmd_backup(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.backup(update.effective_chat.id, " ".join(context.args or []))

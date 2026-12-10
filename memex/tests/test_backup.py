@@ -449,3 +449,14 @@ async def test_backup_endpoints_need_key(client):
     for method, url in [("GET", "/api/v1/backup"), ("POST", "/api/v1/backup"), ("POST", "/api/v1/backup/login"),
                         ("POST", "/api/v1/backup/logout")]:
         assert (await client.request(method, url)).status_code == 401
+
+
+async def test_bot_web_command(services, messenger):
+    services.settings.public_url = "https://memex.1-2-3-4.sslip.io"
+    logic = BotLogic(services, messenger)
+    await logic.web(42)
+    text = messenger.sent[-1]["text"]
+    assert "https://memex.1-2-3-4.sslip.io" in text and services.settings.api_secret_key in text
+    services.settings.api_secret_key = ""
+    await logic.web(42)
+    assert "API_SECRET_KEY 가 없어" in messenger.sent[-1]["text"]

@@ -52,7 +52,8 @@ WELCOME_TEXT = """\
 ✏️ 고치기: 봇의 ✅ 메시지에 '답장'으로 "점심 아니고 아침이야"처럼 보내거나 아래 버튼 사용
 🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업
 🗂️ /categories 카테고리 현황 · 💡 /suggest AI 에게 카테고리 정리 제안 받기 (매월 1일 자동)
-☁️ /backup 구글 드라이브에 지금 백업 (처음엔 연결 안내, 이후 매일 새벽 자동)"""
+☁️ /backup 구글 드라이브에 지금 백업 (처음엔 연결 안내, 이후 매일 새벽 자동)
+🌐 /web 웹 화면 주소와 접속 키"""
 
 DRIVE_NOT_SET = """☁️ 구글 드라이브 백업이 아직 설정되지 않았어요.
 서버 .env 에 GOOGLE_CLIENT_ID 와 GOOGLE_CLIENT_SECRET 을 넣고 다시 켜 주세요.
@@ -516,6 +517,20 @@ class BotLogic:
             out += [f"• {c.emoji} {c.name} → {self.svc.categories.resolve(c.name) or c.merged_into}" for c in merged]
         out += ["", "💡 /suggest 로 AI 에게 정리 제안을 받을 수 있어요. (매월 1일 자동 점검)"]
         await self.messenger.send(chat_id, clip("\n".join(out)))
+
+    # ── 웹 화면 안내 ────────────────────────────
+
+    async def web(self, chat_id: int) -> None:
+        settings = self.svc.settings
+        url = settings.public_url.strip() or f"http://{settings.host}:{settings.port}"
+        if not settings.api_enabled:
+            await self.messenger.send(chat_id, f"🌐 웹 화면: {url}\n⚠️ 서버에 API_SECRET_KEY 가 없어 웹을 쓸 수 없어요.")
+            return
+        await self.messenger.send(chat_id, (
+            f"🌐 웹 화면: {url}\n"
+            f"🔑 API 키 (처음 한 번 입력):\n{settings.api_secret_key}\n\n"
+            "키는 비밀번호예요. 웹에 입력한 뒤 이 메시지는 지워도 돼요 (/web 으로 언제든 다시 볼 수 있어요)."
+        ))
 
     # ── 구글 드라이브 백업 ──────────────────────
 
