@@ -1,0 +1,196 @@
+"""google-genai 기반 AI 서비스: ①분류 ②답장 수정 ③하루 3줄 회고.
+
+- 구버전 ``google-generativeai`` 가 아니라 ``google-genai`` (``from google import genai``) 를 쓴다.
+- 모든 호출은 Pydantic 스키마 기반 Structured Output (``response_schema``).
+- 음성(.ogg)은 변환 없이 ``audio/ogg`` 그대로 보낸다.
+- 일시적 HTTP 오류(429/5xx)는 SDK 재시도 옵션이, 형식이 깨진 응답은 이 모듈이 한 번 더 시도한다.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, TypeVar
+from zoneinfo import ZoneInfo
+
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from pydantic import BaseModel
+
+from app.db.models import LifeLog
+from app.schemas import AIAnalysis, AIDailySummary, AIEditResult
+from app.services import prompts
+from app.services.ai_parser import (
+    AIResponseError,
+    ParsedAnalysis,
+    ParsedEdit,
+    parse_analysis,
+    parse_daily_summary,
+    parse_edit,
+)
+from app.timeutil import normalize_iso
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+RETRY_STATUS_CODES = [408, 429, 500, 502, 503, 504]
+
+
+class AIError(Exception):
+    """AI 처리 실패. 메시지는 사용자에게 그대로 보여줄 수 있는 한국어."""
+
+
+@dataclass
+class MediaPart:
+    data: bytes
+    mime_type: str
+
+    @property
+    def is_image(self) -> bool:
+        return self.mime_type.startswith("image/")
+
+    @property
+    def is_audio(self) -> bool:
+        return self.mime_type.startswith("audio/")
+
+
+@dataclass
+class AnalysisRequest:
+    recorded_at: str
+    input_type: str
+    text: str | None = None
+    media: list[MediaPart] = field(default_factory=list)
+    photo_taken_at: str | None = None  # 사진 파일 정보(EXIF)의 촬영 시각. GPS 는 절대 넣지 않는다
+
+
+def create_client(api_key: str, *, timeout_seconds: int = 120) -> genai.Client:
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=timeout_seconds * 1000,
+            retry_options=types.HttpRetryOptions(attempts=3, http_status_codes=RETRY_STATUS_CODES),
+        ),
+    )
+
+
+def _response_text(response: Any) -> str | None:
+    try:
+        text = response.text
+    except Exception:  # 안전 필터 차단 등으로 text 접근이 실패하는 경우
+        text = None
+    if text:
+        return text
+    parsed = getattr(response, "parsed", None)
+    if isinstance(parsed, BaseModel):
+        return parsed.model_dump_json()
+    return None
+
+
+class GeminiService:
+    def __init__(
+        self,
+        client: Any,
+        *,
+        model: str,
+        tz: ZoneInfo,
+        parse_attempts: int = 2,
+    ):
+        self._client = client
+        self.model = model
+        self.tz = tz
+        self.parse_attempts = max(1, parse_attempts)
+
+    async def _generate(
+        self,
+        *,
+        contents: list[Any],
+        system_instruction: str,
+        schema: type[BaseModel],
+        temperature: float,
+        parse: Callable[[str | None], T],
+    ) -> T:
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            response_mime_type="application/json",
+            response_schema=schema,
+            temperature=temperature,
+        )
+        last_error: Exception | None = None
+        for attempt in range(1, self.parse_attempts + 1):
+            try:
+                response = await self._client.aio.models.generate_content(
+                    model=self.model, contents=contents, config=config
+                )
+            except genai_errors.APIError as exc:
+                logger.warning("Gemini API 오류 (code=%s): %s", getattr(exc, "code", "?"), exc)
+                raise AIError(f"AI 서버 오류가 발생했어요 (코드 {getattr(exc, 'code', '?')}).") from exc
+            except Exception as exc:  # 네트워크 끊김, 시간 초과 등
+                logger.warning("Gemini 호출 실패: %r", exc)
+                raise AIError("AI 서버에 연결하지 못했어요.") from exc
+            try:
+                return parse(_response_text(response))
+            except AIResponseError as exc:
+                last_error = exc
+                logger.warning("AI 응답 해석 실패 (%d/%d): %s", attempt, self.parse_attempts, exc)
+        raise AIError(f"AI 응답을 이해하지 못했어요: {last_error}")
+
+    # ── ① 분류 ──────────────────────────────────
+
+    async def analyze(self, req: AnalysisRequest) -> ParsedAnalysis:
+        # 촬영 시각이 해석 불가능하면 없는 것으로 취급
+        photo_time = normalize_iso(req.photo_taken_at, self.tz, "") or None
+        base_time = photo_time or req.recorded_at
+        prompt = prompts.build_analysis_prompt(
+            recorded_at=req.recorded_at,
+            tz=self.tz,
+            input_type=req.input_type,
+            text=req.text,
+            image_count=sum(m.is_image for m in req.media),
+            audio_count=sum(m.is_audio for m in req.media),
+            photo_taken_at=photo_time,
+        )
+        contents: list[Any] = [prompt]
+        contents.extend(types.Part.from_bytes(data=m.data, mime_type=m.mime_type) for m in req.media)
+        return await self._generate(
+            contents=contents,
+            system_instruction=prompts.ANALYSIS_SYSTEM,
+            schema=AIAnalysis,
+            temperature=0.2,
+            parse=lambda text: parse_analysis(
+                text, tz=self.tz, fallback_time=base_time, fallback_text=req.text
+            ),
+        )
+
+    # ── ② 답장 수정 ─────────────────────────────
+
+    async def edit(self, *, logs: Sequence[LifeLog], instruction: str, now: str) -> ParsedEdit:
+        logs = list(logs)
+        if not logs:
+            raise AIError("수정할 기록을 찾지 못했어요.")
+        prompt = prompts.build_edit_prompt(logs=logs, instruction=instruction, now=now, tz=self.tz)
+        return await self._generate(
+            contents=[prompt],
+            system_instruction=prompts.EDIT_SYSTEM,
+            schema=AIEditResult,
+            temperature=0.1,
+            parse=lambda text: parse_edit(text, current=logs, tz=self.tz),
+        )
+
+    # ── ③ 하루 3줄 회고 ─────────────────────────
+
+    async def daily_summary(self, *, day: date, logs: Sequence[LifeLog]) -> list[str]:
+        logs = list(logs)
+        if not logs:
+            return []
+        prompt = prompts.build_daily_summary_prompt(day=day, logs=logs, tz=self.tz)
+        return await self._generate(
+            contents=[prompt],
+            system_instruction=prompts.DAILY_SUMMARY_SYSTEM,
+            schema=AIDailySummary,
+            temperature=0.7,
+            parse=parse_daily_summary,
+        )

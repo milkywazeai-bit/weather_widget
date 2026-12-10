@@ -1,0 +1,53 @@
+"""Gemini Structured Output 스키마.
+
+이 모델들은 Gemini 에게 "이 모양의 JSON 으로만 답하라"고 강제하는 용도다
+(``response_schema``). 실제 응답 해석은 ``app/services/ai_parser.py`` 가
+더 너그럽게(형식이 조금 틀려도 기록을 살리는 방향으로) 처리한다.
+
+주의: Gemini 스키마는 지원하는 JSON Schema 기능이 제한적이라
+최소/최대 길이 같은 제약은 넣지 않고, 설명(description)과 후처리로 보완한다.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+CategoryLiteral = Literal["식사", "운동/신체", "감정/생각", "일정/업무", "소비/장소", "취미/문화", "기타/메모"]
+
+
+class AIEntry(BaseModel):
+    event_time: str = Field(
+        description="실제 사건 발생 시각. ISO 8601, 반드시 +09:00 포함 (예: 2026-12-10T12:15:00+09:00)"
+    )
+    category: CategoryLiteral = Field(description="7개 대분류 중 하나")
+    ai_summary: str = Field(description="연대기에 표시할 1~2문장의 자연스러운 한국어 요약")
+    sub_tags: list[str] = Field(description="한국어 태그 3~6개. 구체 명사 + 상위 범주 (예: 칼국수, 면류, 한식). # 없이")
+    mood_score: int | None = Field(description="감정 1(매우 나쁨)~5(매우 좋음). 감정 단서가 없으면 null")
+    mood_label: str | None = Field(description="감정 한 단어 (평온, 피곤, 뿌듯함, 스트레스, 즐거움 등). 단서 없으면 null")
+    location: str | None = Field(description="장소·상호·지역명. 입력에 드러난 경우만, 없으면 null")
+    people: list[str] = Field(description="함께한 인물/관계 (예: 아내, 팀원). 없으면 빈 배열")
+    items: list[str] = Field(description="먹은 음식, 산 물건, 운동 종목, 감상한 작품명 등. 없으면 빈 배열")
+    amount: int | None = Field(description="명시된 지출 금액(원, 정수). 없으면 null")
+
+
+class AIAnalysis(BaseModel):
+    raw_transcript: str | None = Field(
+        description="음성이 있으면 전체 한국어 받아쓰기 원문. 음성이 없으면 null"
+    )
+    entries: list[AIEntry] = Field(description="추출한 사건 목록. 최소 1개. 성격이 다른 사건은 반드시 분리")
+
+
+class AIEditTarget(BaseModel):
+    index: int = Field(description="수정할 기록의 번호 (1부터 시작)")
+    entry: AIEntry = Field(description="수정 지시를 반영한 기록 전체. 지시와 무관한 필드는 현재 값을 그대로 복사")
+
+
+class AIEditResult(BaseModel):
+    edits: list[AIEditTarget] = Field(description="수정할 기록들. 수정할 것이 없으면 빈 배열")
+    reply: str = Field(description="사용자에게 보낼 짧은 한국어 확인 문장 (예: 아침 식사로 바꿨어요)")
+
+
+class AIDailySummary(BaseModel):
+    lines: list[str] = Field(description="하루 회고 정확히 3줄. 각 줄은 자연스러운 한국어 한 문장")
