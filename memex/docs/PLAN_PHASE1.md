@@ -37,7 +37,11 @@
   - `Memex/db/memex_YYYY-MM-DD.db` — SQLite 온라인 백업 API로 만든 안전한 사본 (최근 30개 유지)
   - `Memex/media/YYYY/MM/...` — 아직 올리지 않은 사진·음성 원본
   - `Memex/export/YYYY-MM.md` — 사람이 읽을 수 있는 월별 기록
-- 구글 로그인은 처음 한 번 링크 + 인증 코드 방식.
+- 구글 로그인은 처음 한 번 **기기 코드 방식** (google.com/device 에 코드 입력). 긴 링크·코드 복사가 필요 없다.
+  OAuth 클라이언트 유형은 'TV 및 입력 제한 기기', 동의 화면은 '프로덕션' 게시 (테스트 상태면 7일마다 끊김).
+- 구글 라이브러리 대신 httpx 로 Drive REST API 를 직접 호출 (의존성 최소화).
+- 폴더: `Memex 백업/DB`(매일 사본, 최근 14일 + 매월 1일 보관), `사진·음성/YYYY/MM`(새 파일만), `기록(읽기용)/YYYY-MM.md`(바뀐 달만).
+- 매일 `BACKUP_HOUR`(기본 4시) 이후 첫 확인 때 실행. 실패하면 30분마다 재시도, 텔레그램 알림은 하루 한 번.
 
 ### 3. DB 스키마 보강 (기획서 4장 + α)
 - `raw_inputs` 추가 컬럼: `media_group_id`(앨범 묶음), `extra_metadata`(사진 메타데이터·API 원본 JSON 등), `updated_at`
@@ -74,5 +78,5 @@
 | 7 | 텔레그램 수정·조회 (인라인 버튼, 답장 수정, /today /recent /search /retry /export) |
 | 7.5 | ✅ 카테고리 DB 관리(추가·병합·이력) → AI 카테고리 제안(월 1회 + /suggest, 승인 버튼) + /categories |
 | 8 | ✅ 웹 타임라인 뷰어 |
-| 8.5 | 구글 드라이브 자동 백업 |
+| 8.5 | ✅ 구글 드라이브 자동 백업 |
 | 9 | README 최종, GCP VM 배포, HTTP Shortcuts 공유 설정 안내, 실제 기기 테스트 |

@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.db.database import Database
 from app.db.repository import Repository
 from app.services.categories import CategoryRegistry
+from app.services.backup_service import BackupService
 from app.services.category_advisor import CategoryAdvisor
 from app.services.gemini_service import GeminiService, create_client
 from app.services.ingestion_service import IngestionService
@@ -35,6 +36,7 @@ class AppServices:
     ingestion: IngestionService
     categories: CategoryRegistry
     advisor: CategoryAdvisor | None = None  # 비워 두면 자동으로 만든다
+    backup: BackupService | None = None  # 구글 드라이브 설정이 있을 때만
 
     def __post_init__(self) -> None:
         if self.advisor is None:
@@ -58,7 +60,23 @@ async def build_services(settings: Settings) -> AppServices:
     )
     ingestion = IngestionService(repo, media, gemini, tz, categories=categories)
     return AppServices(
-        settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion, categories=categories
+        settings=settings, db=db, repo=repo, media=media, gemini=gemini, ingestion=ingestion, categories=categories,
+        backup=make_backup(settings, repo, db) if settings.drive_enabled else None,
+    )
+
+
+def make_backup(settings: Settings, repo: Repository, db: Database) -> BackupService:
+    import httpx
+
+    from app.services.google_auth import GoogleAuth
+
+    http = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=20))
+    auth = GoogleAuth(
+        settings.google_client_id, settings.google_client_secret, settings.google_token_file, http=http
+    )
+    return BackupService(
+        repo=repo, db=db, media_dir=settings.media_dir, auth=auth, http=http, tz=settings.tz,
+        folder_name=settings.drive_folder_name,
     )
 
 
@@ -86,15 +104,44 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
                 bot = None
         app.state.bot = bot
 
+        async def notify(text: str) -> None:
+            """나에게 텔레그램으로 알림 (봇이 없으면 기록만)."""
+            if bot is None:
+                logger.info("알림 (텔레그램 꺼짐): %s", text)
+                return
+            try:
+                await bot.logic.messenger.send(svc.settings.allowed_telegram_user_id, text)
+            except Exception:
+                logger.warning("텔레그램 알림 실패: %s", text, exc_info=True)
+
+        app.state.notify = notify
+        daily_backup = None
+        if svc.backup is not None:
+            from app.services.scheduler import DailyTask
+
+            daily_backup = DailyTask(
+                svc.repo, svc.settings.tz, key="drive_backup_day", hour=svc.settings.backup_hour,
+                job=lambda: svc.backup.scheduled_run(notify),
+            )
+            daily_backup.start()
+            if not svc.backup.connected:
+                logger.warning("구글 드라이브가 아직 연결되지 않았어요. 텔레그램 /backup 또는 웹 메뉴에서 연결하세요.")
+
         if owned:
             await svc.ingestion.recover_pending(on_done=bot.notify_recovered if bot else None)
         try:
             yield
         finally:
+            if daily_backup is not None:
+                await daily_backup.stop()
+            if svc.backup is not None:
+                await svc.backup.shutdown()
             if bot is not None:
                 await bot.stop()
             await svc.ingestion.shutdown()
             if owned:
+                if svc.backup is not None:
+                    await svc.backup.http.aclose()
                 await svc.db.close()
 
     from app.api.routes import api_router, web_router

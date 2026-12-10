@@ -3,6 +3,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 python-telegram-bot>=21.0,<23
+httpx>=0.27             # 구글 드라이브 백업 (별도 구글 라이브러리 없이 직접 호출)
 
 # AI (구버전 google-generativeai 사용 금지)
 google-genai>=1.0
@@ -19,4 +20,3 @@ pillow-heif>=0.16       # 아이폰 HEIC 사진
 # 테스트
 pytest>=8
 pytest-asyncio>=0.23
-httpx>=0.27

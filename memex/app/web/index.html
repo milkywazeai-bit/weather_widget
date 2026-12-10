@@ -130,6 +130,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .cat-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 .cat-row .badge { justify-self: start; }
 .cat-row .desc { grid-column: 1 / -1; }
+.pre { white-space: pre-wrap; background: var(--chip); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.code { font: 700 26px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-align: center; padding: 10px; background: var(--chip); border-radius: 12px; margin: 8px 0; user-select: all; }
 .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .viewer { background: rgba(0,0,0,.9); width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border: 0; border-radius: 0; }
 .viewer img { width: 100%; height: 100%; object-fit: contain; }
@@ -152,6 +154,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     <button data-act="export-md">📄 날짜별 기록 받기 (Markdown)</button>
     <button data-act="export-json">💾 전체 백업 받기 (JSON)</button>
     <button data-act="categories">🗂️ 카테고리 현황</button>
+    <button data-act="backup">☁️ 구글 드라이브 백업</button>
     <button data-act="key">🔑 API 키 바꾸기</button>
   </div>
 </header>
@@ -261,6 +264,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     <div id="cats-body"></div>
     <p class="sub small">카테고리를 늘리거나 합치는 건 텔레그램 <code>/suggest</code> 에서 AI 제안을 승인해서 할 수 있어요.</p>
     <div class="dlg-actions"><button class="btn" value="close">닫기</button></div>
+  </form>
+</dialog>
+
+<!-- 구글 드라이브 백업 -->
+<dialog id="dlg-backup">
+  <form class="dlg" method="dialog">
+    <h2>☁️ 구글 드라이브 백업</h2>
+    <div id="backup-body" class="small"></div>
+    <div class="dlg-actions" id="backup-actions"></div>
   </form>
 </dialog>
 
@@ -809,6 +821,68 @@ async function showCategories() {
   } catch (e) { fail(e); }
 }
 
+// ── 구글 드라이브 백업 ────────────────────────
+
+let backupPoll = null;
+async function showBackup() {
+  const dlg = $("#dlg-backup");
+  const body = $("#backup-body"), actions = $("#backup-actions");
+  const close = h("button", { class: "btn", value: "close" }, "닫기");
+  let st;
+  try { st = await api("/backup"); } catch (e) { fail(e); return; }
+  if (!dlg.open) dlg.showModal();
+  if (!st.enabled) {
+    fill(body, h("p", {}, "아직 설정되지 않았어요. 서버 .env 에 GOOGLE_CLIENT_ID 와 GOOGLE_CLIENT_SECRET 을 넣고 다시 켜 주세요."),
+      h("p", { class: "sub" }, "만드는 방법은 README 의 '구글 드라이브 백업' 부분에 있어요."));
+    fill(actions, close);
+    return;
+  }
+  if (!st.connected) {
+    const connect = h("button", { class: "btn primary", type: "button", onclick: async () => {
+      connect.disabled = true;
+      try {
+        const login = await api("/backup/login", { method: "POST" });
+        const url = /^https:\/\/(www\.)?google\.com\//.test(login.verification_url) ? login.verification_url : "https://www.google.com/device";
+        fill(body,
+          h("p", {}, "1. 아래 주소를 여세요"),
+          h("p", {}, h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, url)),
+          h("p", {}, "2. 이 코드를 입력하세요"),
+          h("div", { class: "code" }, login.user_code),
+          h("p", {}, "3. 백업할 구글 계정 선택 → [허용]"),
+          h("p", { class: "sub" }, `코드는 ${login.expires_in_minutes}분 동안 유효해요. 허용하면 이 창이 저절로 바뀌어요.`));
+        fill(actions, close);
+        clearInterval(backupPoll);
+        backupPoll = setInterval(async () => {
+          if (!dlg.open) { clearInterval(backupPoll); return; }
+          const now = await api("/backup").catch(() => null);
+          if (now && (now.connected || !now.login_in_progress)) { clearInterval(backupPoll); showBackup(); }
+        }, 3000);
+      } catch (e) { fail(e); connect.disabled = false; }
+    } }, "구글 계정 연결하기");
+    fill(body,
+      h("p", {}, "매일 새벽 기록 DB, 사진·음성, 읽기용 월별 기록을 내 구글 드라이브의 '" + st.folder + "' 폴더에 자동으로 올려요."),
+      h("p", { class: "sub" }, "Memex 가 만든 파일만 접근할 수 있어요 (드라이브의 다른 파일은 못 봐요)."));
+    fill(actions, close, connect);
+    return;
+  }
+  const run = h("button", { class: "btn primary", type: "button", disabled: st.running, onclick: async () => {
+    run.disabled = true; run.textContent = "백업 중…";
+    try { const r = await api("/backup", { method: "POST" }); toast("☁️ 백업 완료"); fill(body, h("div", { class: "pre" }, r.message)); }
+    catch (e) { fail(e); }
+    finally { run.disabled = false; run.textContent = "지금 백업"; }
+  } }, st.running ? "백업 중…" : "지금 백업");
+  const logout = h("button", { class: "btn danger", type: "button", onclick: async () => {
+    if (!confirm("구글 드라이브 연결을 해제할까요? 드라이브에 올린 파일은 그대로 있어요.")) return;
+    try { await api("/backup/logout", { method: "POST" }); showBackup(); } catch (e) { fail(e); }
+  } }, "연결 해제");
+  fill(body,
+    h("p", {}, `✅ 연결됨${st.account ? " · " + st.account : ""}`),
+    st.last ? [h("p", { class: "sub" }, `마지막 백업: ${dayLabel(dateOf(st.last.at), true)} ${hhmm(st.last.at)}`), h("div", { class: "pre" }, st.last_message)]
+            : h("p", { class: "sub" }, "아직 백업한 적이 없어요."),
+    h("p", { class: "sub" }, "매일 새벽에 자동으로 백업해요."));
+  fill(actions, logout, h("span", { class: "spacer" }), close, run);
+}
+
 $("#btn-menu").addEventListener("click", (e) => { e.stopPropagation(); $("#menu").classList.toggle("hidden"); });
 document.addEventListener("click", () => $("#menu").classList.add("hidden"));
 $("#menu").addEventListener("click", (e) => {
@@ -816,6 +890,7 @@ $("#menu").addEventListener("click", (e) => {
   if (act === "export-md") download("markdown");
   if (act === "export-json") download("json");
   if (act === "categories") showCategories();
+  if (act === "backup") showBackup();
   if (act === "key") askKey();
 });
 

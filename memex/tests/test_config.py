@@ -50,6 +50,8 @@ def test_defaults():
     assert not s.telegram_enabled
     assert not s.gemini_enabled
     assert not s.api_enabled
+    assert not s.drive_enabled
+    assert s.drive_folder_name == "Memex 백업" and s.backup_hour == 4
 
 
 def test_reads_environment(monkeypatch, tmp_path):
@@ -59,6 +61,9 @@ def test_reads_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-pro")
     monkeypatch.setenv("API_SECRET_KEY", "secret")
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "x.db"))
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("BACKUP_HOUR", "3")
     s = make()
     assert s.allowed_telegram_user_id == 987654321
     assert s.telegram_enabled
@@ -66,6 +71,8 @@ def test_reads_environment(monkeypatch, tmp_path):
     assert s.api_enabled
     assert s.gemini_model == "gemini-2.5-pro"
     assert s.database_path == tmp_path / "x.db"  # 절대 경로는 그대로
+    assert s.drive_enabled and s.backup_hour == 3
+    assert s.google_token_file == tmp_path / "google_token.json"  # DB 옆
     assert s.warnings() == []
 
 

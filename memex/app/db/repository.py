@@ -723,3 +723,27 @@ class Repository:
                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
                 (key, value, self.now()),
             )
+
+    # ── backup_files (드라이브에 올린 파일) ─────
+
+    async def get_backup_files(self, prefix: str = "") -> dict[str, tuple[str, str]]:
+        """{path: (remote_id, fingerprint)}"""
+        async with self._conn.execute(
+            "SELECT path, remote_id, fingerprint FROM backup_files WHERE path LIKE ? ESCAPE '\\'",
+            (prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",),
+        ) as cur:
+            return {row[0]: (row[1], row[2]) for row in await cur.fetchall()}
+
+    async def set_backup_file(self, path: str, remote_id: str, fingerprint: str) -> None:
+        async with self._transaction() as conn:
+            await conn.execute(
+                """INSERT INTO backup_files (path, remote_id, fingerprint, uploaded_at) VALUES (?, ?, ?, ?)
+                   ON CONFLICT(path) DO UPDATE SET remote_id = excluded.remote_id,
+                   fingerprint = excluded.fingerprint, uploaded_at = excluded.uploaded_at""",
+                (path, remote_id, fingerprint, self.now()),
+            )
+
+    async def clear_backup_files(self) -> None:
+        """다른 구글 계정으로 다시 연결했을 때: 전부 새로 올리도록."""
+        async with self._transaction() as conn:
+            await conn.execute("DELETE FROM backup_files")

@@ -31,7 +31,7 @@ def test_page_loads_nothing_external():
 def test_page_uses_only_existing_endpoints():
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     used = set(re.findall(r'api\(\s*[`"]/([a-z]+)', html))
-    assert used == {"logs", "categories", "routines", "inputs", "stats", "retry", "summary", "export", "media"}
+    assert used == {"logs", "categories", "routines", "inputs", "stats", "retry", "summary", "export", "media", "backup"}
 
 
 # ── 화면용 API ──────────────────────────────────

@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
 
+    # 구글 드라이브 백업 (8.5단계). 둘 다 있어야 켜진다
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    drive_folder_name: str = "Memex 백업"
+    backup_hour: int = Field(default=4, ge=0, le=23, description="매일 몇 시에 자동 백업할지 (현지 시각)")
+    google_token_path: Path | None = None  # 비우면 DB 옆 google_token.json
+
     @field_validator("allowed_telegram_user_id", mode="before")
     @classmethod
     def _blank_user_id(cls, v):
@@ -149,6 +156,16 @@ class Settings(BaseSettings):
         return bool(self.telegram_bot_token.strip()) and self.allowed_telegram_user_id is not None
 
     @property
+    def drive_enabled(self) -> bool:
+        return bool(self.google_client_id.strip()) and bool(self.google_client_secret.strip())
+
+    @property
+    def google_token_file(self) -> Path:
+        if self.google_token_path:
+            return _resolve(self.google_token_path)
+        return self.database_path.parent / "google_token.json"
+
+    @property
     def gemini_enabled(self) -> bool:
         return bool(self.gemini_api_key.strip())
 
@@ -172,6 +189,8 @@ class Settings(BaseSettings):
             msgs.append("ALLOWED_TELEGRAM_USER_ID 가 비어 있어 텔레그램 봇을 끄고 실행합니다.")
         if not self.gemini_enabled:
             msgs.append("GEMINI_API_KEY 가 비어 있어 AI 분류를 할 수 없습니다. 원본만 저장됩니다.")
+        if not self.drive_enabled:
+            msgs.append("GOOGLE_CLIENT_ID/SECRET 이 비어 있어 구글 드라이브 자동 백업을 끄고 실행합니다.")
         if not self.api_enabled:
             msgs.append("API_SECRET_KEY 가 비어 있어 /api/v1/* 요청을 모두 거부합니다.")
         return msgs

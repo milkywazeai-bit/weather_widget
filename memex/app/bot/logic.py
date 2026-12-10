@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Protocol
 
@@ -25,7 +26,9 @@ from app.bot.keyboards import (
 from app.db.models import CategorySuggestion, LifeLog
 from app.formatting import WEEKDAYS, format_list_line, format_log_line, format_saved_message, hhmm
 from app.server import AppServices
+from app.services.backup_service import BackupError, format_report
 from app.services.category_advisor import AdvisorError
+from app.services.google_auth import AuthError, NeedLogin
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import OnDone, ProcessResult
 from app.services.export_service import export_json, export_markdown
@@ -48,7 +51,12 @@ WELCOME_TEXT = """\
 
 ✏️ 고치기: 봇의 ✅ 메시지에 '답장'으로 "점심 아니고 아침이야"처럼 보내거나 아래 버튼 사용
 🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업
-🗂️ /categories 카테고리 현황 · 💡 /suggest AI 에게 카테고리 정리 제안 받기 (매월 1일 자동)"""
+🗂️ /categories 카테고리 현황 · 💡 /suggest AI 에게 카테고리 정리 제안 받기 (매월 1일 자동)
+☁️ /backup 구글 드라이브에 지금 백업 (처음엔 연결 안내, 이후 매일 새벽 자동)"""
+
+DRIVE_NOT_SET = """☁️ 구글 드라이브 백업이 아직 설정되지 않았어요.
+서버 .env 에 GOOGLE_CLIENT_ID 와 GOOGLE_CLIENT_SECRET 을 넣고 다시 켜 주세요.
+(만드는 방법은 README 의 '구글 드라이브 백업' 부분에 있어요)"""
 
 
 def clip(text: str) -> str:
@@ -73,6 +81,7 @@ class BotLogic:
         self.tz = services.settings.tz
         self.albums = AlbumBuffer(services.ingestion, self._on_album_flush, delay=album_delay)
         self.routines = {r.label: r for r in services.settings.routine_list}
+        self._background: set[asyncio.Task] = set()
 
     @property
     def keyboard(self):
@@ -508,7 +517,79 @@ class BotLogic:
         out += ["", "💡 /suggest 로 AI 에게 정리 제안을 받을 수 있어요. (매월 1일 자동 점검)"]
         await self.messenger.send(chat_id, clip("\n".join(out)))
 
+    # ── 구글 드라이브 백업 ──────────────────────
+
+    async def backup(self, chat_id: int, arg: str = "") -> None:
+        service = self.svc.backup
+        if service is None:
+            await self.messenger.send(chat_id, DRIVE_NOT_SET)
+            return
+        arg = arg.strip()
+        if arg in ("해제", "연결해제", "logout"):
+            await service.disconnect()
+            await self.messenger.send(chat_id, "🔌 구글 드라이브 연결을 해제했어요. 드라이브에 올린 파일은 그대로 있어요.\n다시 연결하려면 /backup")
+            return
+        if not service.connected:
+            await self.connect_drive(chat_id)
+            return
+        if service.running:
+            await self.messenger.send(chat_id, "☁️ 이미 백업 중이에요. 끝나면 알려 드릴게요.")
+            return
+        self._spawn(self._run_backup(chat_id))  # 오래 걸릴 수 있어 뒤에서 (그동안에도 기록은 계속 받음)
+
+    def _spawn(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        return task
+
+    async def wait_background(self) -> None:
+        """(테스트용) 뒤에서 돌고 있는 작업이 끝날 때까지."""
+        while self._background:
+            await asyncio.gather(*list(self._background), return_exceptions=True)
+
+    async def connect_drive(self, chat_id: int) -> None:
+        service = self.svc.backup
+
+        async def on_done(account: str | None, error: Exception | None) -> None:
+            if error is not None:
+                await self.messenger.send(chat_id, f"⚠️ 구글 드라이브 연결 실패: {error}\n다시 하려면 /backup")
+                return
+            await self.messenger.send(
+                chat_id, f"✅ 구글 드라이브 연결 완료{f' ({account})' if account else ''}\n첫 백업을 시작할게요. 사진이 많으면 조금 걸려요."
+            )
+            await self._run_backup(chat_id)
+
+        try:
+            login = await service.start_login(on_done)
+        except AuthError as exc:
+            await self.messenger.send(chat_id, f"⚠️ {exc}")
+            return
+        await self.messenger.send(chat_id, (
+            "☁️ 구글 드라이브 연결하기 (처음 한 번만)\n\n"
+            f"1. 이 주소를 여세요: {login.verification_url}\n"
+            f"2. 코드 입력: {login.user_code}\n"
+            "3. 백업할 구글 계정 선택 → [허용]\n\n"
+            f"Memex 가 만든 파일만 접근할 수 있어요 (내 드라이브의 다른 파일은 못 봐요).\n"
+            f"코드는 {login.expires_in_minutes}분 동안 유효해요. 연결되면 바로 알려 드릴게요."
+        ))
+
+    async def _run_backup(self, chat_id: int) -> None:
+        service = self.svc.backup
+        status_id = await self.messenger.send(chat_id, "☁️ 백업 중…")
+        try:
+            report = await service.run()
+        except NeedLogin as exc:
+            await self.messenger.edit(chat_id, status_id, f"⚠️ {exc}\n/backup 을 한 번 더 보내면 다시 연결할 수 있어요.")
+            return
+        except BackupError as exc:
+            await self.messenger.edit(chat_id, status_id, f"⚠️ 백업 실패: {exc}")
+            return
+        await self.messenger.edit(chat_id, status_id, format_report(report, service.folder_name))
+
     # ── 종료 ────────────────────────────────────
 
     def shutdown(self) -> None:
         self.albums.cancel_all()
+        for task in list(self._background):
+            task.cancel()

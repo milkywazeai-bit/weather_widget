@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,9 @@ from app.constants import STATUS_FAILED, STATUS_PENDING, STATUS_PROCESSED
 from app.db.models import Category, LifeLog, LifeLogQuery, RawInput
 from app.formatting import format_saved_message
 from app.server import AppServices
+from app.services.backup_service import BackupError, format_report
 from app.services.export_service import export_json, export_markdown
+from app.services.google_auth import AuthError, NeedLogin
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import ProcessResult
 from app.services.media_storage import EXT_MIME, ext_for
@@ -377,6 +380,69 @@ async def get_media(path: str, svc: AppServices = Depends(services)):
     if not file_path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="파일을 찾을 수 없어요.")
     return FileResponse(file_path, media_type=EXT_MIME.get(file_path.suffix.lower(), "application/octet-stream"))
+
+
+# ── 구글 드라이브 백업 ──────────────────────────
+
+
+def _backup_service(svc: AppServices):
+    if svc.backup is None:
+        raise HTTPException(503, detail="구글 드라이브 백업이 설정되지 않았어요 (GOOGLE_CLIENT_ID/SECRET).")
+    return svc.backup
+
+
+@api_router.get("/backup")
+async def backup_status(svc: AppServices = Depends(services)):
+    if svc.backup is None:
+        return {"enabled": False, "connected": False}
+    b = svc.backup
+    last = await b.last_report()
+    return {
+        "enabled": True, "connected": b.connected, "account": b.auth.account, "running": b.running,
+        "login_in_progress": b.login_in_progress, "folder": b.folder_name,
+        "last": asdict(last) if last else None,
+        "last_message": format_report(last, b.folder_name) if last else None,
+    }
+
+
+@api_router.post("/backup")
+async def backup_now(svc: AppServices = Depends(services)):
+    """지금 백업 (끝날 때까지 기다림)."""
+    b = _backup_service(svc)
+    if b.running:
+        raise HTTPException(409, detail="이미 백업 중이에요.")
+    try:
+        report = await b.run()
+    except NeedLogin as exc:
+        raise HTTPException(409, detail=f"{exc} 먼저 연결해 주세요.") from exc
+    except BackupError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return {"report": asdict(report), "message": format_report(report, b.folder_name)}
+
+
+@api_router.post("/backup/login")
+async def backup_login(request: Request, svc: AppServices = Depends(services)):
+    """구글 연결 시작: 화면에 보여줄 주소와 코드. 허용하면 텔레그램으로도 알림."""
+    b = _backup_service(svc)
+    notify = getattr(request.app.state, "notify", None)
+
+    async def on_done(account, error) -> None:
+        if notify:
+            await notify(f"⚠️ 구글 드라이브 연결 실패: {error}" if error else
+                         f"✅ 구글 드라이브 연결 완료{f' ({account})' if account else ''}. 매일 새벽 자동으로 백업해요.")
+
+    try:
+        login = await b.start_login(on_done)
+    except AuthError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return {"verification_url": login.verification_url, "user_code": login.user_code,
+            "expires_in_minutes": login.expires_in_minutes}
+
+
+@api_router.post("/backup/logout")
+async def backup_logout(svc: AppServices = Depends(services)):
+    await _backup_service(svc).disconnect()
+    return {"connected": False, "message": "🔌 구글 드라이브 연결을 해제했어요."}
 
 
 # ── 웹 ─────────────────────────────────────────

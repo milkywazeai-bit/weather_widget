@@ -16,7 +16,7 @@ from app.constants import BASE_CATEGORIES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS raw_inputs (
@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS app_state (
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- v4: 구글 드라이브에 이미 올린 파일 (바뀐 것만 다시 올리기 위해)
+CREATE TABLE IF NOT EXISTS backup_files (
+    path        TEXT PRIMARY KEY,   -- 'media/2026/12/a.jpg', 'md/2026-12' 등
+    remote_id   TEXT NOT NULL,      -- 드라이브 파일 id
+    fingerprint TEXT NOT NULL,      -- 크기·내용 해시 (바뀌었는지 판단)
+    uploaded_at TEXT NOT NULL
+);
 """
 
 
@@ -137,7 +145,7 @@ class Database:
         await self._seed_categories()
         if version < SCHEMA_VERSION:
             # 추후 스키마 변경 시 여기서 버전별 ALTER TABLE 을 수행한다.
-            # v1 → v2 → v3: 새 표(categories, app_state 등)는 위 CREATE IF NOT EXISTS 와 기본값 채우기로 충분
+            # v1 → v2 → v3 → v4: 새 표(categories, app_state, backup_files 등)는 위 CREATE IF NOT EXISTS 와 기본값 채우기로 충분
             await self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         await self.conn.commit()
 
