@@ -16,7 +16,7 @@ from app.constants import BASE_CATEGORIES
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS raw_inputs (
@@ -111,6 +111,16 @@ CREATE TABLE IF NOT EXISTS backup_files (
     fingerprint TEXT NOT NULL,      -- 크기·내용 해시 (바뀌었는지 판단)
     uploaded_at TEXT NOT NULL
 );
+
+-- v5: 하루 일기 (하루 1편, 다시 쓰면 덮어씀)
+CREATE TABLE IF NOT EXISTS diaries (
+    day        TEXT PRIMARY KEY,    -- 'YYYY-MM-DD'
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,       -- 줄바꿈으로 구분된 본문
+    log_count  INTEGER NOT NULL,    -- 쓸 때의 기록 수 (늘었으면 다시 씀)
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -145,7 +155,7 @@ class Database:
         await self._seed_categories()
         if version < SCHEMA_VERSION:
             # 추후 스키마 변경 시 여기서 버전별 ALTER TABLE 을 수행한다.
-            # v1 → v2 → v3 → v4: 새 표(categories, app_state, backup_files 등)는 위 CREATE IF NOT EXISTS 와 기본값 채우기로 충분
+            # v1 → … → v5: 새 표(categories, app_state, backup_files, diaries 등)는 위 CREATE IF NOT EXISTS 와 기본값 채우기로 충분
             await self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         await self.conn.commit()
 

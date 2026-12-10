@@ -85,6 +85,21 @@ class Category(BaseModel):
     created_at: str | None = None
 
 
+class Diary(BaseModel):
+    """하루 일기 1편."""
+
+    day: str  # YYYY-MM-DD
+    title: str
+    body: str
+    log_count: int
+    created_at: str
+    updated_at: str
+
+    @property
+    def lines(self) -> list[str]:
+        return [line for line in self.body.splitlines() if line.strip()]
+
+
 class CategorySuggestion(BaseModel):
     id: int
     kind: str  # add | merge

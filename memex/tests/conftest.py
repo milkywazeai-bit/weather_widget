@@ -60,6 +60,7 @@ def app_settings(tmp_path, monkeypatch):
     return Settings(
         _env_file=None, telegram_bot_token="123456:TEST-TOKEN", allowed_telegram_user_id=ALLOWED_USER,
         api_secret_key="k", database_path=tmp_path / "m.db", media_dir=tmp_path / "media", routines_path=routines,
+        diary_hour=-1,  # 테스트 중 실제 시계로 정기 일기가 돌지 않게
     )
 
 

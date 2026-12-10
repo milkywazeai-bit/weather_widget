@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import date, timedelta
 from typing import Any, Protocol
 
 from app.bot.album_buffer import DEFAULT_DELAY, AlbumBuffer, AlbumState
@@ -16,9 +17,11 @@ from app.bot.keyboards import (
     BTN_RECENT,
     BTN_TODAY,
     category_keyboard,
+    diary_keyboard,
     main_keyboard,
     move_past_keyboard,
     parse_callback,
+    parse_diary_callback,
     parse_suggestion_callback,
     result_keyboard,
     suggestion_keyboard,
@@ -28,6 +31,7 @@ from app.formatting import WEEKDAYS, format_list_line, format_log_line, format_s
 from app.server import AppServices
 from app.services.backup_service import BackupError, format_report
 from app.services.category_advisor import AdvisorError
+from app.services.diary_service import format_diary, parse_diary_arg
 from app.services.google_auth import AuthError, NeedLogin
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import OnDone, ProcessResult
@@ -53,6 +57,7 @@ WELCOME_TEXT = """\
 🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업
 🗂️ /categories 카테고리 현황 · 💡 /suggest AI 에게 카테고리 정리 제안 받기 (매월 1일 자동)
 ☁️ /backup 구글 드라이브에 지금 백업 (처음엔 연결 안내, 이후 매일 새벽 자동)
+📖 /diary 하루 일기 쓰기 (매일 아침 8시에 어제 일기가 자동으로 와요 · /diary 어제 · /diary 다시)
 🌐 /web 웹 화면 주소와 접속 키"""
 
 DRIVE_NOT_SET = """☁️ 구글 드라이브 백업이 아직 설정되지 않았어요.
@@ -242,6 +247,8 @@ class BotLogic:
         """버튼을 눌렀을 때. 돌려준 문자열은 화면 위쪽에 잠깐 뜨는 알림."""
         if data and data.startswith("g:"):
             return await self.on_suggestion_callback(chat_id, message_id, data)
+        if data and data.startswith("y:"):
+            return await self.on_diary_callback(chat_id, message_id, data)
         parsed = parse_callback(data)
         if parsed is None:
             return "알 수 없는 버튼이에요."
@@ -517,6 +524,51 @@ class BotLogic:
             out += [f"• {c.emoji} {c.name} → {self.svc.categories.resolve(c.name) or c.merged_into}" for c in merged]
         out += ["", "💡 /suggest 로 AI 에게 정리 제안을 받을 수 있어요. (매월 1일 자동 점검)"]
         await self.messenger.send(chat_id, clip("\n".join(out)))
+
+    # ── 하루 일기 ───────────────────────────────
+
+    async def diary(self, chat_id: int, arg: str = "") -> None:
+        """/diary [오늘|어제|그제|12/3|2026-12-03] [다시] — 날짜가 없으면 오늘(기록이 없으면 어제)."""
+        service = self.svc.diary
+        now_day = service.today()
+        try:
+            day, force = parse_diary_arg(arg, now_day)
+        except ValueError as exc:
+            await self.messenger.send(chat_id, f"📖 {exc}\n예) /diary · /diary 어제 · /diary 12/3 · /diary 오늘 다시")
+            return
+        if day is None:
+            day = now_day if await service.logs_for_day(now_day) else now_day - timedelta(days=1)
+        if day > now_day:
+            await self.messenger.send(chat_id, "📖 아직 오지 않은 날이에요.")
+            return
+        status_id = await self.messenger.send(chat_id, f"✍️ {day.month}월 {day.day}일 일기를 쓰는 중이에요…")
+        self._spawn(self._write_diary(chat_id, status_id, day, force=force))
+
+    async def _write_diary(self, chat_id: int, message_id: int, day: date, *, force: bool) -> None:
+        try:
+            diary, _ = await self.svc.diary.write(day, force=force)
+        except AIError as exc:
+            await self.messenger.edit(chat_id, message_id, f"📖 일기를 쓰지 못했어요: {exc}")
+            return
+        except Exception:
+            logger.exception("일기 쓰기 실패")
+            await self.messenger.edit(chat_id, message_id, "📖 일기를 쓰다가 문제가 생겼어요. 잠시 뒤 다시 해 주세요.")
+            return
+        if diary is None:
+            await self.messenger.edit(chat_id, message_id, f"📖 {day.month}월 {day.day}일에는 기록이 없어 쓸 일기가 없어요.")
+            return
+        await self.messenger.edit(chat_id, message_id, clip(format_diary(diary)), reply_markup=diary_keyboard(diary.day))
+
+    async def send_diary(self, chat_id: int, diary) -> None:
+        await self.messenger.send(chat_id, clip(format_diary(diary)), reply_markup=diary_keyboard(diary.day))
+
+    async def on_diary_callback(self, chat_id: int, message_id: int, data: str) -> str | None:
+        day = parse_diary_callback(data)
+        if day is None:
+            return "알 수 없는 버튼이에요."
+        await self.messenger.edit(chat_id, message_id, "✍️ 일기를 다시 쓰는 중이에요…")
+        self._spawn(self._write_diary(chat_id, message_id, date.fromisoformat(day), force=True))
+        return None
 
     # ── 웹 화면 안내 ────────────────────────────
 

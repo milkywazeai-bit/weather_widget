@@ -43,6 +43,7 @@ BOT_COMMANDS = [
     BotCommand("categories", "카테고리 현황"),
     BotCommand("suggest", "AI 에게 카테고리 정리 제안 받기"),
     BotCommand("backup", "구글 드라이브에 지금 백업"),
+    BotCommand("diary", "하루 일기 쓰기 (예: /diary 어제)"),
     BotCommand("web", "웹 화면 주소와 접속 키"),
     BotCommand("start", "사용법과 버튼 다시 보기"),
 ]
@@ -107,6 +108,7 @@ class TelegramBot:
         app.add_handler(CommandHandler("suggest", self._cmd_suggest, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("backup", self._cmd_backup, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("web", self._cmd_web, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("diary", self._cmd_diary, filters=NEW_MESSAGES))
         app.add_handler(CallbackQueryHandler(self._on_callback))
         app.add_handler(MessageHandler(NEW_MESSAGES & (filters.VOICE | filters.AUDIO), self._on_voice))
         app.add_handler(MessageHandler(NEW_MESSAGES & filters.PHOTO, self._on_photo))
@@ -147,6 +149,9 @@ class TelegramBot:
 
     async def _cmd_web(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.web(update.effective_chat.id)
+
+    async def _cmd_diary(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.diary(update.effective_chat.id, " ".join(context.args or []))
 
     async def _cmd_backup(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.backup(update.effective_chat.id, " ".join(context.args or []))
@@ -258,3 +263,7 @@ class TelegramBot:
 
     async def notify_recovered(self, result: ProcessResult) -> None:
         await self.logic.notify_recovered(result)
+
+    async def deliver_diary(self, diary) -> None:
+        """아침 정기 일기: '다시 쓰기' 버튼과 함께 보낸다."""
+        await self.logic.send_diary(self.allowed_user_id, diary)

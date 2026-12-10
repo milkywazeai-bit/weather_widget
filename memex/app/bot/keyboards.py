@@ -109,3 +109,24 @@ def parse_suggestion_callback(data: str | None) -> tuple[str, int] | None:
         return parts[1], int(parts[2])
     except ValueError:
         return None
+
+
+# ── 일기 ─────────────────────────────────────────
+# y:r:YYYY-MM-DD = 이 날 일기 다시 쓰기
+
+
+def diary_keyboard(day: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 다시 쓰기", callback_data=f"y:r:{day}")]])
+
+
+def parse_diary_callback(data: str | None) -> str | None:
+    """'y:r:2026-12-09' → '2026-12-09'. 형식이 틀리면 None."""
+    from datetime import date
+
+    parts = (data or "").split(":")
+    if len(parts) != 3 or parts[:2] != ["y", "r"]:
+        return None
+    try:
+        return date.fromisoformat(parts[2]).isoformat()
+    except ValueError:
+        return None

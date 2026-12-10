@@ -21,17 +21,19 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app.db.models import LifeLog
-from app.schemas import AICategorySuggestions, AIDailySummary, schemas_for
+from app.schemas import AICategorySuggestions, AIDailySummary, AIDiary, schemas_for
 from app.services import prompts
 from app.services.categories import CategoryRegistry
 from app.services.ai_parser import (
     AIResponseError,
     ParsedAnalysis,
+    ParsedDiary,
     ParsedEdit,
     ParsedSuggestion,
     parse_analysis,
     parse_category_suggestions,
     parse_daily_summary,
+    parse_diary,
     parse_edit,
 )
 from app.timeutil import normalize_iso
@@ -219,7 +221,24 @@ class GeminiService:
             parse=parse_daily_summary,
         )
 
-    # ── ④ 카테고리 제안 ─────────────────────────
+    # ── ④ 하루 일기 ─────────────────────────────
+
+    async def diary(
+        self, *, day: date, logs: Sequence[LifeLog], own_words: dict[int, str] | None = None
+    ) -> ParsedDiary:
+        logs = list(logs)
+        if not logs:
+            raise AIError("이 날은 기록이 없어요.")
+        prompt = prompts.build_diary_prompt(day=day, logs=logs, tz=self.tz, own_words=own_words)
+        return await self._generate(
+            contents=[prompt],
+            system_instruction=prompts.DIARY_SYSTEM,
+            schema=AIDiary,
+            temperature=0.9,
+            parse=parse_diary,
+        )
+
+    # ── ⑤ 카테고리 제안 ─────────────────────────
 
     async def suggest_categories(self, *, prompt: str, min_count: int, max_suggestions: int) -> list[ParsedSuggestion]:
         return await self._generate(

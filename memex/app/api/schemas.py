@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.db.models import LifeLog
+from app.db.models import Diary, LifeLog
 
 ApiSource = Literal["widget", "shortcut", "wearable", "web"]
 
@@ -92,3 +92,10 @@ class InputsResponse(BaseModel):
 class DayCount(BaseModel):
     date: Date
     count: int
+
+
+class DiaryResponse(BaseModel):
+    date: Date
+    diary: Diary | None = Field(description="저장된 일기. 아직 없으면 null")
+    log_count: int = Field(description="이 날의 현재 기록 수")
+    stale: bool = Field(default=False, description="일기를 쓴 뒤 기록이 바뀌어 다시 쓸 수 있음")

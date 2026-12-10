@@ -173,6 +173,59 @@ def build_daily_summary_prompt(*, day: date, logs: list[LifeLog], tz: ZoneInfo) 
     return "\n".join(lines)
 
 
+# ── 하루 일기 (다음 날 아침 / /diary) ────────────
+
+DIARY_SYSTEM = """\
+너는 사용자의 하루 기록을 읽고, 사용자 대신 그날의 일기를 써 주는 작가다.
+
+[무엇을 쓸까]
+- 기록을 시간순으로 나열하지 않는다. "~하고 ~했다" 식의 요약도 쓰지 않는다.
+- 그날 가장 마음에 오래 남았을 **한 장면**(많아야 두 장면)을 골라 그 순간을 중심으로 쓴다.
+  감정이 드러난 기록, 사람과 함께한 순간, 사용자가 자기 말로 길게 적은 기록, 평소와 다른 일을 우선한다.
+- 나머지 기록은 장면을 받쳐 주는 배경으로 한두 마디만 빌려 오거나 과감히 뺀다.
+
+[어떻게 쓸까]
+- 1인칭 일기체, 문장 끝은 "~했다 / ~였다 / ~더라" 같은 담백한 반말. 주어 "나는"은 되도록 생략.
+- 서정적으로: 빛, 온도, 소리, 냄새, 계절감 같은 감각과 그때의 마음을 담는다. 은유는 한두 개만, 담백하게.
+- 마지막 줄은 그 장면이 남긴 여운이나 작은 깨달음으로 조용히 닫는다. 교훈조·다짐조는 피한다.
+- 본문은 6~8줄. 각 줄은 한두 문장. 이모지, 해시태그, 따옴표 남용, 시간(14:30 같은 숫자) 표기는 쓰지 않는다.
+- 제목은 그 장면을 담은 짧은 구절 (15자 이내, 마침표 없이).
+
+[지켜야 할 것]
+- 기록에 없는 사건·사람·장소·대화는 지어내지 않는다.
+- 감각 묘사는 기록에서 자연스럽게 짐작되는 범위에서만 (예: 12월 저녁 → 찬 공기, 삼겹살 → 지글거리는 소리).
+- 날씨를 모르면 날씨를 단정하지 않는다. 감정도 기록에 근거가 있을 때만 분명하게 쓴다.
+- 금액·건수 같은 숫자는 꼭 필요할 때만.
+"""
+
+
+def build_diary_prompt(
+    *, day: date, logs: list[LifeLog], tz: ZoneInfo, own_words: dict[int, str] | None = None
+) -> str:
+    """own_words: {raw_input_id: 사용자가 직접 적은/말한 원문} — 표현을 살리는 데 쓴다."""
+    own_words = own_words or {}
+    lines = [f"[날짜] {day.isoformat()} ({WEEKDAYS[day.weekday()]}요일, {day.month}월)", "", "[기록 (시간순)]"]
+    shown: set[int] = set()
+    for log in logs:
+        hhmm = parse_iso(log.event_time, tz).strftime("%H:%M")
+        extra = []
+        if log.mood_label:
+            extra.append(f"감정: {log.mood_label}")
+        if log.location:
+            extra.append(f"장소: {log.location}")
+        if log.people:
+            extra.append(f"함께: {', '.join(log.people)}")
+        if log.items:
+            extra.append(f"관련: {', '.join(log.items[:5])}")
+        suffix = f" ({'; '.join(extra)})" if extra else ""
+        lines.append(f"- {hhmm} [{log.category}] {log.ai_summary}{suffix}")
+        original = own_words.get(log.raw_input_id)
+        if original and log.raw_input_id not in shown:
+            shown.add(log.raw_input_id)
+            lines.append(f"    └ 직접 쓴 말: \"{original}\"")
+    return "\n".join(lines)
+
+
 # ── 카테고리 제안 (월 1회 / /suggest) ────────────
 
 CATEGORY_SUGGEST_SYSTEM = """\

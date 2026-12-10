@@ -54,6 +54,11 @@ class AIDailySummary(BaseModel):
     lines: list[str] = Field(description="하루 회고 정확히 3줄. 각 줄은 자연스러운 한국어 한 문장")
 
 
+class AIDiary(BaseModel):
+    title: str = Field(description="일기 제목. 그날의 한 장면을 담은 짧은 구절 (15자 이내)")
+    lines: list[str] = Field(description="일기 본문 6~8줄. 각 줄은 한두 문장의 자연스러운 한국어")
+
+
 class AICategorySuggestion(BaseModel):
     kind: Literal["add", "merge"] = Field(description="add=새 카테고리 만들기, merge=잘 안 쓰는 카테고리를 다른 곳에 합치기")
     name: str = Field(description="add: 새 카테고리 이름(짧은 한국어, 예: 골프). merge: 합쳐서 없앨 기존 카테고리 이름")

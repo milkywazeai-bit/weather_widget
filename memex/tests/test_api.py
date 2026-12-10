@@ -46,7 +46,7 @@ def settings(tmp_path, monkeypatch):
     ], ensure_ascii=False), encoding="utf-8")
     return Settings(
         _env_file=None, api_secret_key=KEY, database_path=tmp_path / "m.db",
-        media_dir=tmp_path / "media", routines_path=routines,
+        media_dir=tmp_path / "media", routines_path=routines, diary_hour=-1,
     )
 
 
@@ -96,6 +96,8 @@ ENDPOINTS = [
     ("POST", "/api/v1/retry"),
     ("GET", "/api/v1/stats/days?start_date=2026-12-01&end_date=2026-12-10"),
     ("GET", "/api/v1/categories"),
+    ("GET", "/api/v1/diary/2026-12-09"),
+    ("POST", "/api/v1/diary/2026-12-09"),
 ]
 
 

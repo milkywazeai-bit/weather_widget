@@ -93,6 +93,11 @@ header { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, v
 .summary { padding: 12px 14px; }
 .summary ul { margin: 6px 0 0; padding-left: 18px; }
 
+/* 일기 */
+.diary { padding: 14px 16px; }
+.diary-title { margin: 8px 0 6px; font-size: 17px; font-weight: 700; }
+.diary-body { margin: 0; font-family: "Nanum Myeongjo", "Noto Serif KR", "AppleMyungjo", serif; font-size: 16px; line-height: 1.85; white-space: pre-wrap; word-break: keep-all; }
+
 /* 타임라인 */
 .group-title { font-weight: 700; margin: 22px 2px 8px; display: flex; align-items: baseline; gap: 8px; }
 .timeline { display: flex; flex-direction: column; gap: 10px; }
@@ -200,6 +205,16 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       <button class="btn" type="submit">찾기</button>
     </form>
     <div class="cats" id="cats"></div>
+  </section>
+
+  <!-- 하루 일기 -->
+  <section class="card diary section" id="diary-box">
+    <div class="composer-row" style="margin:0">
+      <strong id="diary-head">📖 일기</strong>
+      <span class="spacer"></span>
+      <button class="btn" id="btn-diary">일기 쓰기</button>
+    </div>
+    <div id="diary-content" class="sub small">이날 기록 중 한 장면을 골라 AI 가 짧은 일기를 써요.</div>
   </section>
 
   <!-- 하루 회고 -->
@@ -589,9 +604,10 @@ async function load({ append = false } = {}) {
   $("#day-nav").classList.toggle("hidden", !isDay);
   $("#week").classList.toggle("hidden", !isDay);
   $("#summary-box").classList.toggle("hidden", !isDay);
+  $("#diary-box").classList.toggle("hidden", !isDay);
   $("#day-label").textContent = dayLabel(state.day, true);
   $("#next-day").disabled = state.day >= todayKST();
-  if (!append) resetSummary();
+  if (!append) { resetSummary(); if (isDay) loadDiary(); }
   renderCats();
   if (isDay) loadWeek();
   try {
@@ -779,6 +795,59 @@ $("#btn-summary").addEventListener("click", async () => {
     }
   } catch (e) { body.textContent = "⚠️ " + e.message; }
   finally { btn.disabled = false; }
+});
+
+// ── 일기 ──
+const DIARY_HINT = "이날 기록 중 한 장면을 골라 AI 가 짧은 일기를 써요.";
+
+function showDiary(res) {
+  const box = $("#diary-content");
+  const btn = $("#btn-diary");
+  if (!res.diary) {
+    box.className = "sub small";
+    box.textContent = res.log_count ? DIARY_HINT : "이날은 기록이 없어요.";
+    btn.textContent = "일기 쓰기";
+    btn.disabled = !res.log_count;
+    return;
+  }
+  box.className = "";
+  fill(box, [
+    h("p", { class: "diary-title" }, `〈${res.diary.title}〉`),
+    h("p", { class: "diary-body" }, res.diary.body),
+    res.stale ? h("p", { class: "sub small" }, "일기를 쓴 뒤 기록이 바뀌었어요. '다시 쓰기'로 새로 쓸 수 있어요.") : null,
+  ]);
+  btn.textContent = "다시 쓰기";
+  btn.disabled = false;
+}
+
+async function loadDiary() {
+  const day = state.day;
+  $("#diary-head").textContent = `📖 ${dayLabel(day)} 일기`;
+  $("#diary-content").className = "sub small";
+  $("#diary-content").textContent = "불러오는 중…";
+  $("#btn-diary").disabled = true;
+  try {
+    const res = await api(`/diary/${day}`);
+    if (state.day === day) showDiary(res);
+  } catch (e) {
+    if (state.day === day) { $("#diary-content").textContent = DIARY_HINT; $("#btn-diary").disabled = false; }
+    fail(e);
+  }
+}
+
+$("#btn-diary").addEventListener("click", async () => {
+  const day = state.day;
+  const btn = $("#btn-diary");
+  const rewrite = btn.textContent === "다시 쓰기";
+  btn.disabled = true;
+  $("#diary-content").className = "sub small";
+  $("#diary-content").textContent = "일기를 쓰는 중… (10초쯤 걸려요)";
+  try {
+    const res = await api(`/diary/${day}${rewrite ? "?force=true" : ""}`, { method: "POST" });
+    if (state.day === day) showDiary(res);
+  } catch (e) {
+    if (state.day === day) { $("#diary-content").textContent = "⚠️ " + e.message; btn.disabled = false; }
+  }
 });
 
 async function openPhoto(path) {

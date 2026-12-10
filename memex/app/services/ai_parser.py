@@ -296,6 +296,40 @@ def parse_daily_summary(text: str | None) -> list[str]:
     return cleaned
 
 
+# ── 하루 일기 응답 ───────────────────────────────
+
+DIARY_MIN_LINES = 4  # 너무 짧으면 다시 쓰게 한다 (요청은 6~8줄)
+DIARY_MAX_LINES = 10
+
+
+@dataclass
+class ParsedDiary:
+    title: str
+    lines: list[str]
+
+
+def parse_diary(text: str | None) -> ParsedDiary:
+    data = extract_json(text)
+    if not isinstance(data, dict):
+        raise AIResponseError("AI 일기 응답 형식이 올바르지 않습니다")
+    raw_lines = data.get("lines")
+    if isinstance(raw_lines, str):
+        raw_lines = raw_lines.splitlines()
+    if not isinstance(raw_lines, list):
+        raw_lines = []
+    lines: list[str] = []
+    for item in raw_lines:
+        # 한 항목 안에 줄바꿈이 섞여 와도 줄 단위로 펼친다
+        for part in str(item).splitlines() if item is not None else []:
+            cleaned = _clean_str(part, 300)
+            if cleaned:
+                lines.append(cleaned)
+    if len(lines) < DIARY_MIN_LINES:
+        raise AIResponseError(f"AI 일기가 너무 짧습니다 ({len(lines)}줄)")
+    title = (_clean_str(data.get("title"), 40) or "").strip("\"'“”‘’「」 ")
+    return ParsedDiary(title=title or "오늘의 일기", lines=lines[:DIARY_MAX_LINES])
+
+
 # ── 카테고리 제안 응답 ───────────────────────────
 
 

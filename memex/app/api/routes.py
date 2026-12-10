@@ -24,6 +24,7 @@ from app.api.schemas import (
     InputStatus,
     RoutineOut,
     DailySummaryResponse,
+    DiaryResponse,
     LogCreateJSON,
     LogCreateResponse,
     LogListResponse,
@@ -348,6 +349,37 @@ async def daily_summary(body: DailySummaryRequest | None = None, svc: AppService
     else:
         message = "\n".join(lines)
     return DailySummaryResponse(date=day, lines=lines, logs=logs, message=message)
+
+
+# ── 하루 일기 ────────────────────────────────
+
+
+async def _diary_response(svc: AppServices, day: date, diary=None) -> DiaryResponse:
+    logs = await svc.diary.logs_for_day(day)
+    diary = diary or await svc.diary.get(day)
+    return DiaryResponse(
+        date=day, diary=diary, log_count=len(logs), stale=diary is not None and diary.log_count != len(logs)
+    )
+
+
+@api_router.get("/diary/{day}", response_model=DiaryResponse)
+async def get_diary(day: date, svc: AppServices = Depends(services)):
+    """저장된 일기 보기 (AI 를 부르지 않음)."""
+    return await _diary_response(svc, day)
+
+
+@api_router.post("/diary/{day}", response_model=DiaryResponse)
+async def write_diary(day: date, force: bool = Query(False), svc: AppServices = Depends(services)):
+    """일기 쓰기. 기록이 그대로면 저장된 것을 돌려주고, force=true 면 다시 쓴다."""
+    if day > today(svc.settings.tz):
+        raise _bad_request("아직 오지 않은 날이에요.")
+    try:
+        diary, _ = await svc.diary.write(day, force=force)
+    except AIError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    if diary is None:
+        raise _bad_request("이 날은 기록이 없어 일기를 쓸 수 없어요.", 404)
+    return await _diary_response(svc, day, diary)
 
 
 @api_router.get("/export")

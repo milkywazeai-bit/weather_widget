@@ -17,6 +17,7 @@ from app.db.repository import Repository
 from app.services.categories import CategoryRegistry
 from app.services.backup_service import BackupService
 from app.services.category_advisor import CategoryAdvisor
+from app.services.diary_service import DiaryService
 from app.services.gemini_service import GeminiService, create_client
 from app.services.ingestion_service import IngestionService
 from app.services.media_storage import MediaStorage
@@ -37,10 +38,13 @@ class AppServices:
     categories: CategoryRegistry
     advisor: CategoryAdvisor | None = None  # 비워 두면 자동으로 만든다
     backup: BackupService | None = None  # 구글 드라이브 설정이 있을 때만
+    diary: DiaryService | None = None  # 비워 두면 자동으로 만든다
 
     def __post_init__(self) -> None:
         if self.advisor is None:
             self.advisor = CategoryAdvisor(self.repo, self.categories, self.gemini, self.settings.tz)
+        if self.diary is None:
+            self.diary = DiaryService(self.repo, self.gemini, self.settings.tz)
 
 
 async def build_services(settings: Settings) -> AppServices:
@@ -127,11 +131,23 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
             if not svc.backup.connected:
                 logger.warning("구글 드라이브가 아직 연결되지 않았어요. 텔레그램 /backup 또는 웹 메뉴에서 연결하세요.")
 
+        daily_diary = None
+        if svc.gemini is not None and svc.settings.diary_hour >= 0:
+            from app.services.scheduler import DailyTask
+
+            daily_diary = DailyTask(
+                svc.repo, svc.settings.tz, key="diary_day", hour=svc.settings.diary_hour,
+                job=lambda: svc.diary.scheduled_run(notify, bot.deliver_diary if bot else None),
+            )
+            daily_diary.start()
+
         if owned:
             await svc.ingestion.recover_pending(on_done=bot.notify_recovered if bot else None)
         try:
             yield
         finally:
+            if daily_diary is not None:
+                await daily_diary.stop()
             if daily_backup is not None:
                 await daily_backup.stop()
             if svc.backup is not None:

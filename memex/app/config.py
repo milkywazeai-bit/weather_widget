@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     backup_hour: int = Field(default=4, ge=0, le=23, description="매일 몇 시에 자동 백업할지 (현지 시각)")
     google_token_path: Path | None = None  # 비우면 DB 옆 google_token.json
 
+    # 하루 일기: 매일 이 시각에 전날 일기를 텔레그램으로 보냄. -1 이면 자동 전송 끔 (/diary 는 계속 가능)
+    diary_hour: int = Field(default=8, ge=-1, le=23, description="전날 일기를 보낼 시각 (현지 시각, -1=끔)")
+
     @field_validator("allowed_telegram_user_id", mode="before")
     @classmethod
     def _blank_user_id(cls, v):

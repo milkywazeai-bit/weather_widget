@@ -16,7 +16,7 @@ import aiosqlite
 
 from app.constants import FALLBACK_CATEGORY, INPUT_TYPES, SOURCES, STATUS_FAILED, STATUS_PENDING, STATUS_PROCESSED
 from app.db.database import Database
-from app.db.models import Category, CategorySuggestion, LifeLog, LifeLogQuery, NewLifeLog, RawInput
+from app.db.models import Category, CategorySuggestion, Diary, LifeLog, LifeLogQuery, NewLifeLog, RawInput
 from app.timeutil import now_iso
 
 # PATCH·답장 수정으로 바꿀 수 있는 life_logs 필드
@@ -747,3 +747,34 @@ class Repository:
         """다른 구글 계정으로 다시 연결했을 때: 전부 새로 올리도록."""
         async with self._transaction() as conn:
             await conn.execute("DELETE FROM backup_files")
+
+    # ── diaries (하루 일기) ─────────────────────
+
+    async def get_diary(self, day: str) -> Diary | None:
+        async with self._conn.execute(
+            "SELECT day, title, body, log_count, created_at, updated_at FROM diaries WHERE day = ?", (day,)
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        return Diary(day=row[0], title=row[1], body=row[2], log_count=row[3], created_at=row[4], updated_at=row[5])
+
+    async def save_diary(self, day: str, *, title: str, body: str, log_count: int) -> Diary:
+        now = self.now()
+        async with self._transaction() as conn:
+            await conn.execute(
+                """INSERT INTO diaries (day, title, body, log_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(day) DO UPDATE SET title = excluded.title, body = excluded.body,
+                   log_count = excluded.log_count, updated_at = excluded.updated_at""",
+                (day, title, body, log_count, now, now),
+            )
+        diary = await self.get_diary(day)
+        assert diary is not None
+        return diary
+
+    async def diary_days(self, start: str, end: str) -> list[str]:
+        """start <= day <= end 인 일기 날짜 (YYYY-MM-DD)."""
+        async with self._conn.execute(
+            "SELECT day FROM diaries WHERE day >= ? AND day <= ? ORDER BY day", (start, end)
+        ) as cur:
+            return [row[0] for row in await cur.fetchall()]
