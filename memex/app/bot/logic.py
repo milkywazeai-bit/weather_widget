@@ -11,10 +11,21 @@ import logging
 from typing import Any, Protocol
 
 from app.bot.album_buffer import DEFAULT_DELAY, AlbumBuffer, AlbumState
-from app.bot.keyboards import BTN_RECENT, BTN_TODAY, category_keyboard, main_keyboard, parse_callback, result_keyboard
-from app.db.models import LifeLog
+from app.bot.keyboards import (
+    BTN_RECENT,
+    BTN_TODAY,
+    category_keyboard,
+    main_keyboard,
+    move_past_keyboard,
+    parse_callback,
+    parse_suggestion_callback,
+    result_keyboard,
+    suggestion_keyboard,
+)
+from app.db.models import CategorySuggestion, LifeLog
 from app.formatting import WEEKDAYS, format_list_line, format_log_line, format_saved_message, hhmm
 from app.server import AppServices
+from app.services.category_advisor import AdvisorError
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import OnDone, ProcessResult
 from app.services.export_service import export_json, export_markdown
@@ -36,7 +47,8 @@ WELCOME_TEXT = """\
 • 아래 버튼: 오늘 요약, 최근 기록, 원터치 루틴
 
 ✏️ 고치기: 봇의 ✅ 메시지에 '답장'으로 "점심 아니고 아침이야"처럼 보내거나 아래 버튼 사용
-🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업"""
+🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업
+🗂️ /categories 카테고리 현황 · 💡 /suggest AI 에게 카테고리 정리 제안 받기 (매월 1일 자동)"""
 
 
 def clip(text: str) -> str:
@@ -218,6 +230,8 @@ class BotLogic:
 
     async def on_callback(self, chat_id: int, message_id: int, data: str | None) -> str | None:
         """버튼을 눌렀을 때. 돌려준 문자열은 화면 위쪽에 잠깐 뜨는 알림."""
+        if data and data.startswith("g:"):
+            return await self.on_suggestion_callback(chat_id, message_id, data)
         parsed = parse_callback(data)
         if parsed is None:
             return "알 수 없는 버튼이에요."
@@ -363,6 +377,136 @@ class BotLogic:
         out = [f"🔎 최근 기록 {len(logs)}개", ""]
         out += [f"{i}. {format_list_line(log, self.tz)}" for i, log in enumerate(logs, start=1)]
         await self.messenger.send(chat_id, clip("\n".join(out)), reply_markup=self.keyboard)
+
+    # ── 카테고리 현황 · AI 제안 ─────────────────
+
+    def _cat(self, name: str | None) -> str:
+        return f"{self.svc.categories.emoji(name or '')} '{name}'"
+
+    def suggestion_text(self, s: CategorySuggestion) -> str:
+        days = self.svc.advisor.window_days
+        if s.kind == "add":
+            lines = [
+                "💡 카테고리 제안", "",
+                f"{s.emoji or '🏷️'} '{s.name}' 카테고리를 새로 만들까요?",
+                f"• 분류 기준: {s.description}",
+                f"• 이유: {s.reason}",
+                f"• 관련 태그: {', '.join(s.match_tags)} (최근 {days}일 {s.sample_count}건)",
+            ]
+        else:
+            lines = [
+                "💡 카테고리 정리 제안", "",
+                f"{self._cat(s.name)} → {self._cat(s.target)} 로 합칠까요?",
+                f"• 이유: {s.reason}",
+                f"• 최근 {days}일 {s.sample_count}건",
+                "합쳐도 기록은 지워지지 않고, 옮겨진 이력이 남아요.",
+            ]
+        return "\n".join(lines)
+
+    async def send_suggestion(self, chat_id: int, s: CategorySuggestion) -> None:
+        message_id = await self.messenger.send(chat_id, self.suggestion_text(s), reply_markup=suggestion_keyboard(s))
+        await self.svc.repo.set_suggestion_message(s.id, message_id)
+
+    async def suggest(self, chat_id: int, *, automatic: bool = False) -> None:
+        """/suggest (또는 매월 자동). 자동일 때는 새 제안이 있을 때만 말을 건다."""
+        advisor = self.svc.advisor
+        status_id = None
+        if not automatic:
+            status_id = await self.messenger.send(chat_id, f"🔍 최근 {advisor.window_days}일 기록을 살펴보는 중…")
+        try:
+            run = await advisor.suggest()
+        except AIError as exc:
+            if automatic:
+                raise
+            await self.messenger.edit(chat_id, status_id, f"⚠️ 제안을 만들지 못했어요: {exc}")
+            return
+        if automatic:
+            if run.new:
+                await self.messenger.send(chat_id, f"📅 월간 카테고리 점검: 제안 {len(run.new)}개가 있어요.")
+                for s in run.new:
+                    await self.send_suggestion(chat_id, s)
+            return
+        pending = await self.svc.repo.list_suggestions("pending")
+        if not pending:
+            text = run.skipped_reason or (
+                f"✨ 지금은 바꿀 게 없어요. 지금 카테고리로 잘 정리되고 있어요.\n(최근 {advisor.window_days}일 기록 {run.total_logs}건)"
+            )
+            await self.messenger.edit(chat_id, status_id, text)
+            return
+        older = len(pending) - len(run.new)
+        head = f"💡 제안 {len(pending)}개예요. 아래에서 골라 주세요."
+        if older > 0:
+            head += f"\n(이전에 답하지 않은 제안 {older}개 포함)"
+        await self.messenger.edit(chat_id, status_id, head)
+        for s in pending:
+            await self.send_suggestion(chat_id, s)
+
+    async def on_suggestion_callback(self, chat_id: int, message_id: int, data: str) -> str | None:
+        parsed = parse_suggestion_callback(data)
+        if parsed is None:
+            return "알 수 없는 버튼이에요."
+        action, sid = parsed
+        s = await self.svc.repo.get_suggestion(sid)
+        if s is None or s.bot_message_id != message_id:  # 조작된 버튼 · 다시 보낸 옛 메시지
+            return "이 제안을 찾을 수 없어요."
+        advisor = self.svc.advisor
+        try:
+            if action == "a":
+                result = await advisor.accept(sid)
+                if s.kind == "add":
+                    cat = result.category
+                    text = (f"✅ {cat.emoji} '{cat.name}' 카테고리를 만들었어요.\n"
+                            f"이제부터 AI 가 이런 기록을 '{cat.name}'(으)로 분류해요.")
+                    if result.movable_count:
+                        text += f"\n\n지난 기록 중 태그가 맞는 {result.movable_count}건도 '{cat.name}'(으)로 옮길까요?"
+                        await self.messenger.edit(chat_id, message_id, text, reply_markup=move_past_keyboard(s))
+                    else:
+                        await self.messenger.edit(chat_id, message_id, text)
+                    return f"✅ '{cat.name}' 추가"
+                await self.messenger.edit(
+                    chat_id, message_id,
+                    f"✅ '{s.name}' 을(를) {self._cat(s.target)} 에 합쳤어요.\n기록 {result.moved_count}건을 옮겼어요. "
+                    "(이력은 기록마다 남아 있어요)",
+                )
+                return "✅ 합쳤어요"
+            if action == "r":
+                await advisor.reject(sid)
+                what = f"'{s.name}' 추가" if s.kind == "add" else f"'{s.name}' → '{s.target}' 합치기"
+                await self.messenger.edit(
+                    chat_id, message_id, f"❌ {what} 제안을 거절했어요. 같은 제안은 다시 하지 않을게요."
+                )
+                return "거절했어요"
+            if action == "m":
+                moved = await advisor.move_past(sid)
+                await self.messenger.edit(
+                    chat_id, message_id,
+                    f"✅ {s.emoji} '{s.name}' 카테고리를 만들었어요.\n📦 지난 기록 {moved}건을 '{s.name}'(으)로 옮겼어요.",
+                )
+                return f"📦 {moved}건 옮김"
+            if action == "f":
+                await advisor.keep_future_only(sid)
+                await self.messenger.edit(
+                    chat_id, message_id,
+                    f"✅ {s.emoji} '{s.name}' 카테고리를 만들었어요.\n🆕 지난 기록은 그대로 두고, 앞으로의 기록만 분류해요.",
+                )
+                return "앞으로만 적용"
+        except AdvisorError as exc:
+            return str(exc)
+        return None
+
+    async def categories(self, chat_id: int) -> None:
+        advisor = self.svc.advisor
+        active, merged = await advisor.overview()
+        out = [f"🗂️ 카테고리 (사용 중 {len(active)}개 / 최대 {advisor.max_active}개)", ""]
+        out += [
+            f"{c.emoji} {c.name} — 전체 {total}건 · 최근 {advisor.window_days}일 {recent}건"
+            for c, total, recent in active
+        ]
+        if merged:
+            out += ["", "📦 합쳐진 카테고리"]
+            out += [f"• {c.emoji} {c.name} → {self.svc.categories.resolve(c.name) or c.merged_into}" for c in merged]
+        out += ["", "💡 /suggest 로 AI 에게 정리 제안을 받을 수 있어요. (매월 1일 자동 점검)"]
+        await self.messenger.send(chat_id, clip("\n".join(out)))
 
     # ── 종료 ────────────────────────────────────
 

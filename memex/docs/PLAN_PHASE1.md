@@ -67,7 +67,7 @@
 | 5 | REST API + 인증 |
 | 6 | 텔레그램 입력 (텍스트·음성·사진·파일 이미지·앨범, 하단 키보드, 루틴) |
 | 7 | 텔레그램 수정·조회 (인라인 버튼, 답장 수정, /today /recent /search /retry /export) |
-| 7.5 | 카테고리 DB 관리(추가·병합·이력) → AI 카테고리 제안(월 1회 + /suggest, 승인 버튼) + /categories |
+| 7.5 | ✅ 카테고리 DB 관리(추가·병합·이력) → AI 카테고리 제안(월 1회 + /suggest, 승인 버튼) + /categories |
 | 8 | 웹 타임라인 뷰어 |
 | 8.5 | 구글 드라이브 자동 백업 |
 | 9 | README 최종, GCP VM 배포, HTTP Shortcuts 공유 설정 안내, 실제 기기 테스트 |

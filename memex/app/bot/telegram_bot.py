@@ -27,6 +27,7 @@ from telegram.ext import (
 from app.bot.logic import BotLogic
 from app.server import AppServices
 from app.services.ingestion_service import ProcessResult
+from app.services.scheduler import MonthlyTask
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ BOT_COMMANDS = [
     BotCommand("search", "키워드로 기록 찾기 (예: /search 칼국수)"),
     BotCommand("retry", "AI 분류에 실패한 기록 다시 분류"),
     BotCommand("export", "전체 기록 백업 파일 받기"),
+    BotCommand("categories", "카테고리 현황"),
+    BotCommand("suggest", "AI 에게 카테고리 정리 제안 받기"),
     BotCommand("start", "사용법과 버튼 다시 보기"),
 ]
 
@@ -80,6 +83,11 @@ class TelegramBot:
         self.allowed_user_id = settings.allowed_telegram_user_id
         self.app: Application = Application.builder().token(settings.telegram_bot_token).build()
         self.logic = BotLogic(services, PTBMessenger(self.app.bot))
+        # 매월 1일 오전 9시 카테고리 점검 (1:1 대화의 chat id = 사용자 id)
+        self.monthly = MonthlyTask(
+            services.repo, settings.tz, key="category_suggest_month",
+            job=lambda: self.logic.suggest(self.allowed_user_id, automatic=True),
+        )
         self._register()
 
     # ── 핸들러 등록 ─────────────────────────────
@@ -93,6 +101,8 @@ class TelegramBot:
         app.add_handler(CommandHandler("search", self._cmd_search, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("retry", self._cmd_retry, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("export", self._cmd_export, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("categories", self._cmd_categories, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("suggest", self._cmd_suggest, filters=NEW_MESSAGES))
         app.add_handler(CallbackQueryHandler(self._on_callback))
         app.add_handler(MessageHandler(NEW_MESSAGES & (filters.VOICE | filters.AUDIO), self._on_voice))
         app.add_handler(MessageHandler(NEW_MESSAGES & filters.PHOTO, self._on_photo))
@@ -124,6 +134,12 @@ class TelegramBot:
 
     async def _cmd_export(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.export(update.effective_chat.id)
+
+    async def _cmd_categories(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.categories(update.effective_chat.id)
+
+    async def _cmd_suggest(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.suggest(update.effective_chat.id)
 
     async def _on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -219,8 +235,10 @@ class TelegramBot:
         # 꺼져 있던 동안 온 메시지도 버리지 않고 처리한다 (drop_pending_updates=False)
         await self.app.updater.start_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=False)
         logger.info("텔레그램 봇 시작 (@%s)", self.app.bot.username)
+        self.monthly.start()
 
     async def stop(self) -> None:
+        await self.monthly.stop()
         self.logic.shutdown()
         if self.app.updater and self.app.updater.running:
             await self.app.updater.stop()

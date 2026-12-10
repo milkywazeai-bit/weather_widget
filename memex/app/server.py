@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.db.database import Database
 from app.db.repository import Repository
 from app.services.categories import CategoryRegistry
+from app.services.category_advisor import CategoryAdvisor
 from app.services.gemini_service import GeminiService, create_client
 from app.services.ingestion_service import IngestionService
 from app.services.media_storage import MediaStorage
@@ -33,6 +34,11 @@ class AppServices:
     gemini: GeminiService | None
     ingestion: IngestionService
     categories: CategoryRegistry
+    advisor: CategoryAdvisor | None = None  # 비워 두면 자동으로 만든다
+
+    def __post_init__(self) -> None:
+        if self.advisor is None:
+            self.advisor = CategoryAdvisor(self.repo, self.categories, self.gemini, self.settings.tz)
 
 
 async def build_services(settings: Settings) -> AppServices:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 from app.config import Routine
-from app.db.models import Category, LifeLog
+from app.db.models import Category, CategorySuggestion, LifeLog
 
 BTN_TODAY = "📊 오늘 요약"
 BTN_RECENT = "🔎 최근 5개"
@@ -77,3 +77,35 @@ def parse_callback(data: str | None) -> tuple[str, int, int | None] | None:
     if parts[0] != "s" and extra is not None:
         return None
     return parts[0], log_id, extra
+
+
+# ── 카테고리 제안 버튼 (g:동작:제안id) ───────────
+# a=추가/합치기 승인, r=거절, m=과거 기록 옮기기, f=앞으로만
+
+SUGGESTION_ACTIONS = {"a", "r", "m", "f"}
+
+
+def suggestion_keyboard(suggestion: CategorySuggestion) -> InlineKeyboardMarkup:
+    yes = "✅ 추가" if suggestion.kind == "add" else "✅ 합치기"
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(yes, callback_data=f"g:a:{suggestion.id}"),
+        InlineKeyboardButton("❌ 거절", callback_data=f"g:r:{suggestion.id}"),
+    ]])
+
+
+def move_past_keyboard(suggestion: CategorySuggestion) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("📦 옮기기", callback_data=f"g:m:{suggestion.id}"),
+        InlineKeyboardButton("🆕 앞으로만", callback_data=f"g:f:{suggestion.id}"),
+    ]])
+
+
+def parse_suggestion_callback(data: str | None) -> tuple[str, int] | None:
+    """'g:a:3' → ('a', 3)."""
+    parts = (data or "").split(":")
+    if len(parts) != 3 or parts[0] != "g" or parts[1] not in SUGGESTION_ACTIONS:
+        return None
+    try:
+        return parts[1], int(parts[2])
+    except ValueError:
+        return None

@@ -171,3 +171,47 @@ def build_daily_summary_prompt(*, day: date, logs: list[LifeLog], tz: ZoneInfo) 
         suffix = f" ({'; '.join(extra)})" if extra else ""
         lines.append(f"- {hhmm} [{log.category}] {log.ai_summary}{suffix}")
     return "\n".join(lines)
+
+
+# ── 카테고리 제안 (월 1회 / /suggest) ────────────
+
+CATEGORY_SUGGEST_SYSTEM = """\
+너는 한 사람의 평생 라이프로그(Memex)의 카테고리 체계를 관리하는 비서다.
+최근 기록 통계를 보고 카테고리를 '늘리거나(add)' '합치는(merge)' 제안을 한다. 사용자가 승인해야만 반영된다.
+
+## 원칙 (보수적으로)
+- 카테고리는 수년간 유지되는 큰 분류다. 일시적 유행이나 한두 번의 사건으로 만들지 않는다.
+- add: 하나의 뚜렷한 주제(취미·활동·관심사)가 기존 카테고리 안에 많이 쌓여 따로 보는 편이 나을 때만.
+  - 이름은 2~6자의 짧은 한국어 명사 (예: 골프, 육아, 반려견, 공부). 기존 카테고리와 겹치지 않게.
+  - match_tags 는 [태그 통계]에 실제로 있는 태그만, 그 주제를 확실히 가리키는 것만 고른다
+    (예: 골프 → 골프, 라운딩, 스크린골프, 골프연습장. '운동' 같은 넓은 태그는 넣지 않는다).
+  - 근거 건수가 {min_count}건 미만이면 제안하지 않는다.
+- merge: 최근 거의 쓰이지 않는 카테고리를 성격이 가장 비슷한 다른 카테고리에 합칠 때만.
+  '기타/메모'는 합쳐서 없앨 수 없다 (target 으로는 가능).
+- [거절된 제안]에 있는 것은 다시 제안하지 않는다.
+- 확실한 제안이 없으면 빈 배열을 돌려준다. 그것이 가장 흔한 정상 결과다.
+- 최대 {max_suggestions}개. reason 은 사용자에게 보여줄 자연스러운 한국어 한 문장 (근거 숫자 포함).
+"""
+
+
+def category_suggest_system(*, min_count: int, max_suggestions: int) -> str:
+    return CATEGORY_SUGGEST_SYSTEM.format(min_count=min_count, max_suggestions=max_suggestions)
+
+
+def build_category_suggest_prompt(
+    *,
+    window_days: int,
+    total: int,
+    categories: list[tuple[str, str, int]],  # (이름, 설명, 최근 건수)
+    tag_stats: list[tuple[str, str, int]],  # (태그, 카테고리, 건수)
+    rejected: list[str],
+    room: int,
+) -> str:
+    lines = [f"[기간] 최근 {window_days}일, 기록 {total}건", "", "[현재 카테고리 (최근 건수)]"]
+    lines += [f"- {name}: {count}건 — {desc}" for name, desc, count in categories]
+    lines += ["", "[태그 통계 (태그 · 들어간 카테고리 · 건수, 많은 순)]"]
+    lines += [f"- {tag} · {cat} · {n}" for tag, cat, n in tag_stats] or ["- (없음)"]
+    lines += ["", "[거절된 제안]"]
+    lines += [f"- {r}" for r in rejected] or ["- (없음)"]
+    lines += ["", f"[새로 추가할 수 있는 카테고리 수] {room}개 (0 이면 add 금지)"]
+    return "\n".join(lines)

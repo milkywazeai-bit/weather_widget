@@ -82,6 +82,7 @@ class Category(BaseModel):
     is_active: bool = True
     is_base: bool = False
     merged_into: str | None = None
+    created_at: str | None = None
 
 
 class CategorySuggestion(BaseModel):

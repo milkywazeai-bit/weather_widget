@@ -700,3 +700,17 @@ class Repository:
                 "UPDATE category_suggestions SET moved_count = ? WHERE id = ?", (moved_count, suggestion_id)
             )
 
+    # ── app_state (내부 상태 값) ────────────────
+
+    async def get_state(self, key: str) -> str | None:
+        async with self._conn.execute("SELECT value FROM app_state WHERE key = ?", (key,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def set_state(self, key: str, value: str) -> None:
+        async with self._transaction() as conn:
+            await conn.execute(
+                """INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+                (key, value, self.now()),
+            )

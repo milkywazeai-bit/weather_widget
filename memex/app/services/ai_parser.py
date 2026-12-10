@@ -294,3 +294,49 @@ def parse_daily_summary(text: str | None) -> list[str]:
     if not cleaned:
         raise AIResponseError("AI 회고 응답이 비어 있습니다")
     return cleaned
+
+
+# ── 카테고리 제안 응답 ───────────────────────────
+
+
+@dataclass
+class ParsedSuggestion:
+    kind: str  # add | merge
+    name: str
+    reason: str
+    target: str | None = None
+    emoji: str | None = None
+    description: str | None = None
+    match_tags: list[str] = field(default_factory=list)
+
+
+def parse_category_suggestions(text: str | None) -> list[ParsedSuggestion]:
+    """형식이 틀린 항목은 버리고 나머지만 살린다. 제안이 없는 것(빈 배열)은 정상."""
+    data = extract_json(text)
+    items = data.get("suggestions") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise AIResponseError("카테고리 제안 응답에 suggestions 목록이 없습니다")
+    out: list[ParsedSuggestion] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        name = _clean_str(item.get("name"), 20)
+        reason = _clean_str(item.get("reason"), 200)
+        if kind not in ("add", "merge") or not name or not reason:
+            continue
+        name = re.sub(r"\s*/\s*", "/", name.lstrip("#"))
+        if kind == "merge":
+            target = _clean_str(item.get("target"), 20)
+            if not target:
+                continue
+            out.append(ParsedSuggestion(kind="merge", name=name, target=re.sub(r"\s*/\s*", "/", target), reason=reason))
+        else:
+            tags = normalize_tags(item.get("match_tags"))
+            if not tags:
+                continue
+            emoji = _clean_str(item.get("emoji"), 8) or "🏷️"
+            description = _clean_str(item.get("description"), 100) or ", ".join(tags[:4])
+            out.append(ParsedSuggestion(kind="add", name=name, reason=reason, emoji=emoji,
+                                        description=description, match_tags=tags))
+    return out

@@ -21,14 +21,16 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app.db.models import LifeLog
-from app.schemas import AIDailySummary, schemas_for
+from app.schemas import AICategorySuggestions, AIDailySummary, schemas_for
 from app.services import prompts
 from app.services.categories import CategoryRegistry
 from app.services.ai_parser import (
     AIResponseError,
     ParsedAnalysis,
     ParsedEdit,
+    ParsedSuggestion,
     parse_analysis,
+    parse_category_suggestions,
     parse_daily_summary,
     parse_edit,
 )
@@ -200,4 +202,15 @@ class GeminiService:
             schema=AIDailySummary,
             temperature=0.7,
             parse=parse_daily_summary,
+        )
+
+    # ── ④ 카테고리 제안 ─────────────────────────
+
+    async def suggest_categories(self, *, prompt: str, min_count: int, max_suggestions: int) -> list[ParsedSuggestion]:
+        return await self._generate(
+            contents=[prompt],
+            system_instruction=prompts.category_suggest_system(min_count=min_count, max_suggestions=max_suggestions),
+            schema=AICategorySuggestions,
+            temperature=0.2,
+            parse=parse_category_suggestions,
         )
