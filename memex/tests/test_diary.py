@@ -73,7 +73,13 @@ async def test_prompt_has_details_and_own_words(services, fake_gemini, fixed_tod
     assert "[날짜] 2026-12-09 (수요일, 12월)" in text
     assert "19:00 [식사] 친구와 삼겹살 저녁 (감정: 즐거움; 장소: 동네 고깃집; 함께: 친구; 관련: 삼겹살)" in text
     assert '직접 쓴 말: "친구랑 삼겹살 먹었다"' in text
-    assert "한 장면" in prompts.DIARY_SYSTEM and "지어내지 않는다" in prompts.DIARY_SYSTEM
+    assert "1개, 많아야 2개" in prompts.DIARY_SYSTEM and "고르지 않은 기록은 배경으로도 언급하지 않는다" in prompts.DIARY_SYSTEM
+    assert "지어내지 않는다" in prompts.DIARY_SYSTEM
+
+
+def test_parse_diary_focus():
+    parsed = parse_diary('{"focus": ["첫눈", "결혼 소식", "셋째"], "title": "t", "lines": ["1", "2", "3", "4"]}')
+    assert parsed.focus == ["첫눈", "결혼 소식"]
 
 
 # ── 저장·재사용 규칙 ─────────────────────────

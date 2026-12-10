@@ -306,6 +306,7 @@ DIARY_MAX_LINES = 10
 class ParsedDiary:
     title: str
     lines: list[str]
+    focus: list[str] = field(default_factory=list)  # AI 가 고른 중심 기록 (기록용, 저장 안 함)
 
 
 def parse_diary(text: str | None) -> ParsedDiary:
@@ -327,7 +328,8 @@ def parse_diary(text: str | None) -> ParsedDiary:
     if len(lines) < DIARY_MIN_LINES:
         raise AIResponseError(f"AI 일기가 너무 짧습니다 ({len(lines)}줄)")
     title = (_clean_str(data.get("title"), 40) or "").strip("\"'“”‘’「」 ")
-    return ParsedDiary(title=title or "오늘의 일기", lines=lines[:DIARY_MAX_LINES])
+    focus = normalize_str_list(data.get("focus"), max_items=2)
+    return ParsedDiary(title=title or "오늘의 일기", lines=lines[:DIARY_MAX_LINES], focus=focus)
 
 
 # ── 카테고리 제안 응답 ───────────────────────────
