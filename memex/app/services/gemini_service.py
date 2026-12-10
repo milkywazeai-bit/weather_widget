@@ -93,6 +93,21 @@ def _response_text(response: Any) -> str | None:
     return None
 
 
+def _api_error_message(exc: Exception) -> str:
+    """Gemini 오류 코드 → 사용자가 할 일을 알 수 있는 한국어."""
+    code = getattr(exc, "code", None)
+    text = str(exc).lower()
+    if code == 402 or "prepayment" in text or "billing" in text:
+        return "Gemini 선불 크레딧이 없어요. AI Studio(aistudio.google.com)에서 충전한 뒤 /retry 해 주세요."
+    if code in (401, 403) or "api key" in text:
+        return "Gemini API 키가 올바르지 않거나 권한이 없어요. GEMINI_API_KEY 를 확인해 주세요."
+    if code == 429:
+        return "Gemini 사용량 한도에 걸렸어요. 잠시 뒤 /retry 해 주세요."
+    if code == 404:
+        return "설정한 Gemini 모델을 찾을 수 없어요. GEMINI_MODEL 을 확인해 주세요."
+    return f"AI 서버 오류가 발생했어요 (코드 {code or '?'})."
+
+
 class GeminiService:
     def __init__(
         self,
@@ -136,7 +151,7 @@ class GeminiService:
                 )
             except genai_errors.APIError as exc:
                 logger.warning("Gemini API 오류 (code=%s): %s", getattr(exc, "code", "?"), exc)
-                raise AIError(f"AI 서버 오류가 발생했어요 (코드 {getattr(exc, 'code', '?')}).") from exc
+                raise AIError(_api_error_message(exc)) from exc
             except Exception as exc:  # 네트워크 끊김, 시간 초과 등
                 logger.warning("Gemini 호출 실패: %r", exc)
                 raise AIError("AI 서버에 연결하지 못했어요.") from exc

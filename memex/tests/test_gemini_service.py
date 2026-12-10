@@ -169,3 +169,20 @@ async def test_daily_summary_no_logs_skips_ai():
     svc, client = service()
     assert await svc.daily_summary(day=date(2026, 12, 10), logs=[]) == []
     assert client.calls == []
+
+
+
+@pytest.mark.parametrize("code, message", [
+    (402, "선불 크레딧"), (403, "API 키"), (429, "한도"), (404, "모델"), (500, "코드 500"),
+])
+async def test_api_errors_explained(code, message):
+    from google.genai import errors as genai_errors
+
+    from app.services.gemini_service import AIError, AnalysisRequest, GeminiService
+    from tests.fakes import FakeGeminiClient
+    from app.timeutil import get_tz
+
+    err = genai_errors.APIError(code, {"error": {"code": code, "message": "x", "status": "S"}})
+    svc = GeminiService(FakeGeminiClient(err), model="m", tz=get_tz("Asia/Seoul"))
+    with pytest.raises(AIError, match=message):
+        await svc.analyze(AnalysisRequest(recorded_at="2026-12-10T12:00:00+09:00", input_type="text", text="x"))
