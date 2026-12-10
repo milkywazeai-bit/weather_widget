@@ -3,7 +3,7 @@
 #   - 코드: /opt/memex (app, config, main.py …)   데이터: /opt/memex/data (DB·사진·구글 토큰, 절대 지우지 않음)
 #   - 전용 계정 memex, systemd 서비스 memex (메모리 상한·낮은 우선순위: 같은 서버의 다른 봇 보호)
 #   - 비밀값은 VM 메타데이터(memex-tg, memex-gemini, memex-google-id, memex-google-secret)에서 읽어 .env 에 넣는다
-#   - Caddy 에 https://memex.<IP>.sslip.io 주소를 추가한다 (기존 사이트 설정은 그대로)
+#   - Caddy 에 https://nanal.<IP>.sslip.io 주소를 추가한다 (기존 사이트 설정은 그대로)
 #   사용: sudo bash deploy/install.sh            전체 설치
 #         sudo bash deploy/install.sh --caddy    Caddy 주소만 다시 확인 (다른 앱이 Caddyfile 을 덮어쓴 경우)
 # 출력 중 'MEMEX_' 로 시작하는 줄만 부팅 로그(시리얼 포트)로 보낸다. 비밀값은 절대 출력하지 않는다.
@@ -95,6 +95,9 @@ OWNER_ID="$(grep -h '^TELEGRAM_CHAT_ID=' /opt/meritz-bot/.env 2>/dev/null | head
 grep -q '^ALLOWED_TELEGRAM_USER_ID=[0-9]' "$APP/.env" || set_env ALLOWED_TELEGRAM_USER_ID "$OWNER_ID"
 set_env TELEGRAM_BOT_TOKEN "$(mdget memex-tg | tr -d '[:space:]')"
 set_env GEMINI_API_KEY "$(mdget memex-gemini | tr -d '[:space:]')"
+# Gemini 모델: 메타데이터 memex-model 이 있으면 그 값, 없으면 예전 기본값(신규 사용자에게 닫힌 2.5)만 새 기본값으로 바꾼다
+set_env GEMINI_MODEL "$(mdget memex-model | tr -d '[:space:]')"
+grep -q '^GEMINI_MODEL=gemini-2\.5-flash$' "$APP/.env" && set_env GEMINI_MODEL "$(grep '^GEMINI_MODEL=' "$APP/.env.example" | cut -d= -f2)"
 set_env GOOGLE_CLIENT_ID "$(mdget memex-google-id | tr -d '[:space:]')"
 set_env GOOGLE_CLIENT_SECRET "$(mdget memex-google-secret | tr -d '[:space:]')"
 grep -q '^API_SECRET_KEY=.\{20,\}' "$APP/.env" || set_env API_SECRET_KEY "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40)"

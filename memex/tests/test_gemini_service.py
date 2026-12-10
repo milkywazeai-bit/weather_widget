@@ -22,7 +22,7 @@ ONE_ENTRY = {
 
 def service(*responses, **kw) -> tuple[GeminiService, FakeGeminiClient]:
     client = FakeGeminiClient(*responses)
-    return GeminiService(client, model="gemini-2.5-flash", tz=KST, **kw), client
+    return GeminiService(client, model="gemini-3.5-flash", tz=KST, **kw), client
 
 
 def test_create_client_without_network():
@@ -36,7 +36,7 @@ async def test_analyze_text_request_shape():
     assert result.entries[0].ai_summary == "점심 칼국수"
 
     (call,) = client.calls
-    assert call["model"] == "gemini-2.5-flash"
+    assert call["model"] == "gemini-3.5-flash"
     config = call["config"]
     assert config.response_mime_type == "application/json"
     assert config.response_schema is schemas_for(BASE_CATEGORY_NAMES).analysis  # Pydantic 스키마 강제

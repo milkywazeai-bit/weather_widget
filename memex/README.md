@@ -67,8 +67,8 @@ cp .env.example .env           # Windows: copy .env.example .env
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | 텔레그램에서 **@BotFather** 검색 → `/newbot` → 이름 정하기 → 받은 `123456:ABC...` 복사 |
 | `ALLOWED_TELEGRAM_USER_ID` | 텔레그램에서 **@userinfobot** 에게 아무 말이나 보내면 나오는 숫자 `Id` (내 메시지만 받도록 하는 잠금장치) |
-| `GEMINI_API_KEY` | https://aistudio.google.com/apikey 접속 → **Create API key** |
-| `GEMINI_MODEL` | 그대로 `gemini-2.5-flash` 두면 됨 |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey 접속 → **Create API key**. **결제가 연결되지 않은 프로젝트**에서 만들면 무료 등급(결제 연결 프로젝트는 선불 크레딧 필요). 무료 등급은 보낸 내용이 구글 서비스 개선에 쓰일 수 있음 |
+| `GEMINI_MODEL` | 그대로 `gemini-3.5-flash` 두면 됨 |
 | `API_SECRET_KEY` | 나중에 폰 위젯/단축어가 쓸 비밀번호. 아래 명령으로 무작위 생성 후 붙여넣기 |
 
 ```bash

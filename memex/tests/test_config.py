@@ -41,7 +41,7 @@ def make(**kwargs) -> Settings:
 
 def test_defaults():
     s = make()
-    assert s.gemini_model == "gemini-2.5-flash"
+    assert s.gemini_model == "gemini-3.5-flash"
     assert s.timezone == "Asia/Seoul"
     assert str(s.tz) == "Asia/Seoul"
     assert s.database_path == BASE_DIR / "data" / "memex.db"
@@ -82,7 +82,7 @@ def test_reads_env_file(tmp_path):
     s = Settings(_env_file=env)
     assert s.api_secret_key == "from-file"
     assert s.allowed_telegram_user_id is None  # 빈 값 → None
-    assert s.gemini_model == "gemini-2.5-flash"  # 빈 값 → 기본 모델
+    assert s.gemini_model == "gemini-3.5-flash"  # 빈 값 → 기본 모델
 
 
 def test_bot_disabled_without_whitelist():

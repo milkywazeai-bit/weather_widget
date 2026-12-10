@@ -9,7 +9,7 @@
 ## 핵심 기술 스택 및 금지 사항
 - **언어:** Python 3.11+ (비동기 `async/await` 기반)
 - **Gemini SDK:** 반드시 최신 공식 SDK인 **`google-genai`** 패키지를 사용한다. (구버전 `google-generativeai` 사용 절대 금지)
-- **모델 설정:** 기본 모델은 `.env`의 `GEMINI_MODEL` (기본값: `gemini-2.5-flash`)로 주입하며, 반드시 Pydantic 스키마 기반 Structured Output을 사용한다.
+- **모델 설정:** 기본 모델은 `.env`의 `GEMINI_MODEL` (기본값: `gemini-3.5-flash`)로 주입하며, 반드시 Pydantic 스키마 기반 Structured Output을 사용한다.
 - **오디오 처리:** 텔레그램 `.ogg` 음성 파일은 `ffmpeg` 변환 없이 `audio/ogg` 원본 그대로 Gemini API에 전달한다. (외부 바이너리 의존성 금지)
 - **백엔드 통합:** FastAPI(`lifespan`)와 `python-telegram-bot`(v21+)을 단일 프로세스에서 충돌 없이 실행하거나, 명확한 단일 진입점(`main.py`)으로 구동한다.
 - **데이터베이스:** SQLite (`aiosqlite` 또는 깔끔한 Repository 패턴 분리). 추후 PostgreSQL/Firestore로 교체할 수 있도록 DB 접근 로직을 `app/db/` 모듈로 격리한다.

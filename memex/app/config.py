@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     allowed_telegram_user_id: int | None = None
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash"
 
     api_secret_key: str = ""
 
@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     @field_validator("gemini_model")
     @classmethod
     def _default_model(cls, v: str) -> str:
-        return v.strip() or "gemini-2.5-flash"
+        return v.strip() or "gemini-3.5-flash"
 
     @field_validator("database_path", "media_dir", "routines_path")
     @classmethod

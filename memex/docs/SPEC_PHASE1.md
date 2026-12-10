@@ -149,7 +149,7 @@ Gemini API 호출 시 반드시 아래 구조의 JSON을 반환하도록 강제�
   - `TELEGRAM_BOT_TOKEN=`
   - `ALLOWED_TELEGRAM_USER_ID=`
   - `GEMINI_API_KEY=`
-  - `GEMINI_MODEL=gemini-2.5-flash`
+  - `GEMINI_MODEL=gemini-3.5-flash`
   - `API_SECRET_KEY=`
   - `TIMEZONE=Asia/Seoul`
   - `DATABASE_PATH=data/memex.db`
