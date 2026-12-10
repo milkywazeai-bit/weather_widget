@@ -7,7 +7,7 @@
 - 개발 규칙: [`CLAUDE.md`](CLAUDE.md)
 - 구현 계획·결정 사항: [`docs/PLAN_PHASE1.md`](docs/PLAN_PHASE1.md)
 
-> 🚧 **개발 진행 중 (Phase 1)** — 지금은 3단계(Gemini AI 분류)까지 완성된 상태입니다.
+> 🚧 **개발 진행 중 (Phase 1)** — 지금은 4단계(공통 수집 파이프라인)까지 완성된 상태입니다.
 > 봇 실행 방법(`python main.py`)은 이후 단계에서 이 문서에 추가됩니다.
 
 | 단계 | 내용 | 상태 |
@@ -15,7 +15,7 @@
 | 1 | 뼈대, 설정(.env), 루틴 버튼, 시간 처리 | ✅ 완료 |
 | 2 | DB 저장소, 사진·음성 파일 보관 | ✅ 완료 |
 | 3 | Gemini AI 분류 (분류·답장 수정·3줄 회고) | ✅ 완료 |
-| 4 | 공통 수집 파이프라인 (Save-First) | ⏳ |
+| 4 | 공통 수집 파이프라인 (Save-First), 사진 촬영 정보 | ✅ 완료 |
 | 5 | REST API | ⏳ |
 | 6~7 | 텔레그램 봇 | ⏳ |
 | 8 | 웹 타임라인 뷰어 | ⏳ |
@@ -125,7 +125,7 @@ memex/
 │   ├── timeutil.py          # 한국 시간(KST) 처리
 │   ├── db/                  # SQLite 저장소 (모든 SQL은 repository.py 에만)
 │   ├── schemas.py           # AI 출력 형식(JSON 스키마)
-│   ├── services/            # 파일 보관 · AI 분류(gemini_service, prompts, ai_parser) · (4단계) 수집 파이프라인
+│   ├── services/            # 파일 보관 · AI 분류(gemini_service, prompts, ai_parser) · 수집 파이프라인(ingestion_service) · 사진 정보(photo_metadata)
 │   ├── bot/                 # (6~7단계) 텔레그램 봇
 │   ├── api/                 # (5단계) REST API
 │   └── web/                 # (8단계) 웹 타임라인 뷰어

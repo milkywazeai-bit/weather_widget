@@ -13,6 +13,8 @@ pydantic>=2.7
 pydantic-settings>=2.3
 python-dotenv>=1.0
 tzdata>=2024.1          # Windows에서도 Asia/Seoul 시간대가 동작하도록
+Pillow>=10              # 사진 정보(촬영 시각·GPS) 읽기, AI 전송용 사본
+pillow-heif>=0.16       # 아이폰 HEIC 사진
 
 # 테스트
 pytest>=8

@@ -203,6 +203,19 @@ class Repository:
                 (raw_text, self.now(), raw_id),
             )
 
+    async def update_raw_metadata(self, raw_id: int, extra_metadata: dict[str, Any]) -> None:
+        """extra_metadata 에 키를 덮어써서 합친다 (기존 다른 키는 유지)."""
+        async with self._transaction() as conn:
+            async with conn.execute("SELECT extra_metadata FROM raw_inputs WHERE id = ?", (raw_id,)) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                raise KeyError(f"raw_input {raw_id} 없음")
+            merged = {**_loads(row[0], {}), **extra_metadata}
+            await conn.execute(
+                "UPDATE raw_inputs SET extra_metadata = ?, updated_at = ? WHERE id = ?",
+                (_dumps(merged), self.now(), raw_id),
+            )
+
     async def mark_raw_failed(self, raw_id: int, error_message: str) -> None:
         async with self._transaction() as conn:
             await conn.execute(
