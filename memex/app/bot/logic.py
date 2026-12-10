@@ -40,7 +40,7 @@ MAX_TEXT = 4000  # 텔레그램 메시지 최대 4096자
 RECEIVED_TEXT = "📥 접수했어요. 분석 중…"
 UNSUPPORTED_TEXT = "글·음성·사진(앨범, 파일로 보낸 이미지 포함)만 기록할 수 있어요."
 WELCOME_TEXT = """\
-📒 Memex 기록 비서예요.
+📒 나날 기록 비서예요.
 
 아무 형식 없이 보내기만 하면 AI가 시각·카테고리·태그를 정리해 평생 연대기로 쌓아 둬요.
 • 글: "칼국수 먹었다", "어제 점심에 동료랑 제육"
@@ -347,10 +347,10 @@ class BotLogic:
         markdown = export_markdown(logs, tz=self.tz, exported_at=stamp)
         full = export_json(logs, await self.svc.repo.all_raw_inputs(), exported_at=stamp)
         await self.messenger.send_document(
-            chat_id, f"memex_{day}.md", markdown, caption=f"📒 날짜별 기록 {len(logs)}건 (읽기용)"
+            chat_id, f"nanal_{day}.md", markdown, caption=f"📒 날짜별 기록 {len(logs)}건 (읽기용)"
         )
         await self.messenger.send_document(
-            chat_id, f"memex_{day}.json", full, caption="💾 전체 백업 (원본 입력 포함, 복원용)"
+            chat_id, f"nanal_{day}.json", full, caption="💾 전체 백업 (원본 입력 포함, 복원용)"
         )
 
     # ── 조회 ────────────────────────────────────
@@ -585,7 +585,7 @@ class BotLogic:
             f"1. 이 주소를 여세요: {login.verification_url}\n"
             f"2. 코드 입력: {login.user_code}\n"
             "3. 백업할 구글 계정 선택 → [허용]\n\n"
-            f"Memex 가 만든 파일만 접근할 수 있어요 (내 드라이브의 다른 파일은 못 봐요).\n"
+            f"나날이 만든 파일만 접근할 수 있어요 (내 드라이브의 다른 파일은 못 봐요).\n"
             f"코드는 {login.expires_in_minutes}분 동안 유효해요. 연결되면 바로 알려 드릴게요."
         ))
 

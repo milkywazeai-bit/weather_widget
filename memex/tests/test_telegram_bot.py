@@ -106,7 +106,7 @@ async def test_edited_message_is_not_recorded_again(bot, services):
 
 async def test_start_command(bot):
     await process(bot, make_update(bot, text="/start", entities=[{"type": "bot_command", "offset": 0, "length": 6}]))
-    assert "Memex" in bot.logic.messenger.sent[0]["text"]
+    assert "나날" in bot.logic.messenger.sent[0]["text"]
 
 
 async def test_text_message(bot, services, fake_gemini):

@@ -15,7 +15,7 @@ from app.timeutil import parse_iso
 WEEKDAYS = "월화수목금토일"
 
 ANALYSIS_SYSTEM = """\
-너는 한 사람의 평생 라이프로그(Memex)를 정리하는 기록 비서다.
+너는 한 사람의 평생 라이프로그(나날)를 정리하는 기록 비서다.
 사용자가 아무 형식 없이 던진 텍스트·음성·사진을 연대기 기록으로 구조화한다.
 모든 출력(요약, 태그, 감정, 받아쓰기)은 자연스러운 한국어로 작성한다.
 
@@ -176,7 +176,7 @@ def build_daily_summary_prompt(*, day: date, logs: list[LifeLog], tz: ZoneInfo) 
 # ── 카테고리 제안 (월 1회 / /suggest) ────────────
 
 CATEGORY_SUGGEST_SYSTEM = """\
-너는 한 사람의 평생 라이프로그(Memex)의 카테고리 체계를 관리하는 비서다.
+너는 한 사람의 평생 라이프로그(나날)의 카테고리 체계를 관리하는 비서다.
 최근 기록 통계를 보고 카테고리를 '늘리거나(add)' '합치는(merge)' 제안을 한다. 사용자가 승인해야만 반영된다.
 
 ## 원칙 (보수적으로)

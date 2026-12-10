@@ -51,7 +51,7 @@ class FakeGoogle:
         self.valid_tokens.clear()
 
     def tree(self) -> dict[str, bytes | dict]:
-        """{'Memex 백업': {'DB': {'memex_...db': b'...'}}} 처럼 보기 쉬운 모양."""
+        """{'나날 백업': {'DB': {'nanal_...db': b'...'}}} 처럼 보기 쉬운 모양."""
         def children(pid):
             out = {}
             for f in self.files.values():

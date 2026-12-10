@@ -1,8 +1,8 @@
 """구글 드라이브 자동 백업.
 
-드라이브의 '내 드라이브 > Memex 백업' 폴더 구조:
-    Memex 백업/
-      DB/memex_2026-12-10.db          매일 1개 (최근 14일 + 매월 1일 것은 계속 보관)
+드라이브의 '내 드라이브 > 나날 백업' 폴더 구조:
+    나날 백업/
+      DB/nanal_2026-12-10.db          매일 1개 (최근 14일 + 매월 1일 것은 계속 보관)
       사진·음성/2026/12/....jpg       새 파일만 추가 (한 번 올린 건 다시 올리지 않음)
       기록(읽기용)/2026-12.md         월별 Markdown, 그달 기록이 바뀌었을 때만 갱신
 
@@ -44,7 +44,7 @@ MEDIA_FOLDER = "사진·음성"
 MD_FOLDER = "기록(읽기용)"
 KEEP_DAILY = 14
 STATE_LAST = "drive_last_backup"
-SNAPSHOT_RE = re.compile(r"^memex_(\d{4}-\d{2}-\d{2})\.db$")
+SNAPSHOT_RE = re.compile(r"^nanal_(\d{4}-\d{2}-\d{2})\.db$")
 
 
 class BackupError(Exception):
@@ -87,7 +87,7 @@ class BackupService:
         auth: GoogleAuth,
         http: httpx.AsyncClient,
         tz: ZoneInfo,
-        folder_name: str = "Memex 백업",
+        folder_name: str = "나날 백업",
         keep_daily: int = KEEP_DAILY,
         drive_sleep=asyncio.sleep,
     ):
@@ -189,7 +189,7 @@ class BackupService:
     async def _backup_db(self, root: str, report: BackupReport) -> None:
         folder = await self.drive.ensure_folder(DB_FOLDER, root)
         day = today(self.tz)
-        name = f"memex_{day.isoformat()}.db"
+        name = f"nanal_{day.isoformat()}.db"
         with tempfile.TemporaryDirectory(prefix="memex-backup-") as tmp:
             snapshot = await self.db.backup_to(Path(tmp) / name)
             data = snapshot.read_bytes()
@@ -227,7 +227,7 @@ class BackupService:
                 continue
             folder = folder or await self.drive.ensure_folder(MD_FOLDER, root)
             y, m = month.split("-")
-            content = export_markdown(logs, tz=self.tz, exported_at=report.at, title=f"Memex 기록 {y}년 {int(m)}월")
+            content = export_markdown(logs, tz=self.tz, exported_at=report.at, title=f"나날 기록 {y}년 {int(m)}월")
             remote = await self.drive.upload(
                 f"{month}.md", folder, content, mime="text/markdown", file_id=done.get(key, (None,))[0]
             )

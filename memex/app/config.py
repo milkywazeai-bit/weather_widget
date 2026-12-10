@@ -108,12 +108,12 @@ class Settings(BaseSettings):
 
     host: str = "127.0.0.1"
     port: int = 8000
-    public_url: str = ""  # 바깥에서 여는 웹 주소 (예: https://memex.1-2-3-4.sslip.io). /web 명령에서 안내
+    public_url: str = ""  # 바깥에서 여는 웹 주소 (예: https://nanal.1-2-3-4.sslip.io). /web 명령에서 안내
 
     # 구글 드라이브 백업 (8.5단계). 둘 다 있어야 켜진다
     google_client_id: str = ""
     google_client_secret: str = ""
-    drive_folder_name: str = "Memex 백업"
+    drive_folder_name: str = "나날 백업"
     backup_hour: int = Field(default=4, ge=0, le=23, description="매일 몇 시에 자동 백업할지 (현지 시각)")
     google_token_path: Path | None = None  # 비우면 DB 옆 google_token.json
 

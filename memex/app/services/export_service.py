@@ -33,7 +33,7 @@ def export_json(
     return json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def export_markdown(logs: Iterable[LifeLog], *, tz: ZoneInfo, exported_at: str, title: str = "Memex 기록") -> bytes:
+def export_markdown(logs: Iterable[LifeLog], *, tz: ZoneInfo, exported_at: str, title: str = "나날 기록") -> bytes:
     """날짜별 Markdown. logs 는 시간순(오래된 것 먼저)이어야 한다."""
     logs = list(logs)
     out = [f"# {title}", "", f"> 내보낸 시각: {exported_at} · 기록 {len(logs)}건", ""]

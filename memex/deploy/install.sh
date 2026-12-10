@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Memex 서버 설치·업데이트 (Ubuntu 22.04/24.04, root 로 실행). 여러 번 실행해도 안전하다.
+# 나날(Memex) 서버 설치·업데이트 (Ubuntu 22.04/24.04, root 로 실행). 여러 번 실행해도 안전하다.
 #   - 코드: /opt/memex (app, config, main.py …)   데이터: /opt/memex/data (DB·사진·구글 토큰, 절대 지우지 않음)
 #   - 전용 계정 memex, systemd 서비스 memex (메모리 상한·낮은 우선순위: 같은 서버의 다른 봇 보호)
 #   - 비밀값은 VM 메타데이터(memex-tg, memex-gemini, memex-google-id, memex-google-secret)에서 읽어 .env 에 넣는다
@@ -19,7 +19,7 @@ public_host() {
   local ip
   ip="$(curl -fs -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null)"
   [ -n "$ip" ] || ip="$(curl -fsS4 https://api.ipify.org 2>/dev/null)"
-  [ -n "$ip" ] && echo "memex.$(echo "$ip" | tr . -).sslip.io"
+  [ -n "$ip" ] && echo "nanal.$(echo "$ip" | tr . -).sslip.io"
 }
 
 ensure_caddy() {
@@ -30,7 +30,7 @@ ensure_caddy() {
   cp "$file" "$file.memex-bak" 2>/dev/null || true
   cat >> "$file" <<CONF
 
-# ── Memex (deploy/install.sh 가 추가. 다른 사이트 설정과 무관) ──
+# ── 나날 (deploy/install.sh 가 추가. 다른 사이트 설정과 무관) ──
 $host {
     encode gzip
     request_body {
@@ -110,7 +110,7 @@ chown -R memex:memex "$APP"; chmod 700 "$APP/data"; chmod 600 "$APP/.env"
 
 cat > /etc/systemd/system/memex.service <<UNIT
 [Unit]
-Description=Memex 라이프로그 (텔레그램 봇 + 웹)
+Description=나날 라이프로그 (텔레그램 봇 + 웹)
 After=network-online.target
 Wants=network-online.target
 

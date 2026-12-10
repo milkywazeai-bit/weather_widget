@@ -51,7 +51,7 @@ def test_defaults():
     assert not s.gemini_enabled
     assert not s.api_enabled
     assert not s.drive_enabled
-    assert s.drive_folder_name == "Memex 백업" and s.backup_hour == 4
+    assert s.drive_folder_name == "나날 백업" and s.backup_hour == 4
 
 
 def test_reads_environment(monkeypatch, tmp_path):

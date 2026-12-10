@@ -1,4 +1,4 @@
-"""Memex 실행 진입점.
+"""나날(Memex) 실행 진입점.
 
     python main.py
 
@@ -25,7 +25,7 @@ def main() -> None:
 
     settings = get_settings()
     app = create_app(settings)
-    print(f"\n📒 Memex 실행 중 → http://{settings.host}:{settings.port}  (끄려면 Ctrl+C)\n")
+    print(f"\n📒 나날 실행 중 → http://{settings.host}:{settings.port}  (끄려면 Ctrl+C)\n")
     uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
 
 

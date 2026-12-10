@@ -13,7 +13,7 @@ async def test_index_served_with_strict_headers(client):
     r = await client.get("/")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/html")
-    assert "<title>Memex</title>" in r.text
+    assert "<title>나날</title>" in r.text
     csp = r.headers["content-security-policy"]
     assert "default-src 'self'" in csp and "connect-src 'self'" in csp and "frame-ancestors 'none'" in csp
     assert r.headers["referrer-policy"] == "no-referrer"

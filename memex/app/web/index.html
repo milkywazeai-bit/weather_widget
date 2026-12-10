@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex, nofollow">
-<title>Memex</title>
+<title>나날</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
 <style>
 /* 외부 CSS·폰트·스크립트를 쓰지 않는다 (개인 기록 화면이라 외부 요청 없음) */
@@ -146,7 +146,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
 <header>
   <div class="bar">
-    <div class="brand">📒 Memex</div>
+    <div class="brand">📒 나날</div>
     <button class="icon-btn" id="btn-refresh" title="새로고침" aria-label="새로고침">↻</button>
     <button class="icon-btn" id="btn-menu" title="메뉴" aria-label="메뉴">☰</button>
   </div>
@@ -861,7 +861,7 @@ async function showBackup() {
     } }, "구글 계정 연결하기");
     fill(body,
       h("p", {}, "매일 새벽 기록 DB, 사진·음성, 읽기용 월별 기록을 내 구글 드라이브의 '" + st.folder + "' 폴더에 자동으로 올려요."),
-      h("p", { class: "sub" }, "Memex 가 만든 파일만 접근할 수 있어요 (드라이브의 다른 파일은 못 봐요)."));
+      h("p", { class: "sub" }, "나날이 만든 파일만 접근할 수 있어요 (드라이브의 다른 파일은 못 봐요)."));
     fill(actions, close, connect);
     return;
   }

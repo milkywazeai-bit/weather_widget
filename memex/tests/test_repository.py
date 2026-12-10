@@ -322,7 +322,7 @@ async def test_all_life_logs_chronological(repo, sample):
 
 
 async def test_backup_creates_consistent_copy(db, repo, sample, tmp_path):
-    dest = await db.backup_to(tmp_path / "backup" / "memex_2026-12-10.db")
+    dest = await db.backup_to(tmp_path / "backup" / "nanal_2026-12-10.db")
     assert dest.exists()
     assert not dest.with_suffix(".db.tmp").exists()
     with sqlite3.connect(dest) as conn:

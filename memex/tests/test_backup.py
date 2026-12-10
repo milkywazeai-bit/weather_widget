@@ -152,25 +152,25 @@ async def test_full_backup(backup, google, repo, media):
 
     report = await backup.run()
     day = today(KST).isoformat()
-    tree = google.tree()["Memex 백업"]
-    assert list(tree["DB"]) == [f"memex_{day}.db"]
+    tree = google.tree()["나날 백업"]
+    assert list(tree["DB"]) == [f"nanal_{day}.db"]
     assert tree["사진·음성"]["2026"]["12"] == {p1.rsplit("/", 1)[1]: b"photo-1"}
     assert tree["사진·음성"]["2026"]["11"] == {p2.rsplit("/", 1)[1]: b"photo-2"}
     md = tree["기록(읽기용)"]
     assert set(md) == {"2026-11.md", "2026-12.md"}
-    assert "# Memex 기록 2026년 12월" in md["2026-12.md"].decode() and "점심 칼국수" in md["2026-12.md"].decode()
+    assert "# 나날 기록 2026년 12월" in md["2026-12.md"].decode() and "점심 칼국수" in md["2026-12.md"].decode()
     assert "11월 기록" not in md["2026-12.md"].decode()
 
     assert (report.media_uploaded, report.media_total, report.media_failed) == (2, 2, 0)
     assert report.months_updated == ["2026-11", "2026-12"]
-    assert report.db_bytes == len(tree["DB"][f"memex_{day}.db"]) and report.account == "me@example.com"
+    assert report.db_bytes == len(tree["DB"][f"nanal_{day}.db"]) and report.account == "me@example.com"
 
 
 async def test_db_snapshot_is_restorable(backup, google, repo, tmp_path):
     await add_log(repo, "복원 확인용")
     await connect(backup)
     await backup.run()
-    (data,) = google.tree()["Memex 백업"]["DB"].values()
+    (data,) = google.tree()["나날 백업"]["DB"].values()
     restored = tmp_path / "restored.db"
     restored.write_bytes(data)
     with sqlite3.connect(restored) as conn:
@@ -192,7 +192,7 @@ async def test_second_run_uploads_only_changes(backup, google, repo, media):
     photo(media, b"new", when=datetime(2026, 12, 10, 13, 0))
     third = await backup.run()
     assert third.months_updated == ["2026-12"] and third.media_uploaded == 1
-    md = google.tree()["Memex 백업"]["기록(읽기용)"]["2026-12.md"].decode()
+    md = google.tree()["나날 백업"]["기록(읽기용)"]["2026-12.md"].decode()
     assert "바지락칼국수" in md
     assert len([f for f in google.files.values() if f.name == "2026-12.md"]) == 1  # 덮어쓰기
 
@@ -205,7 +205,7 @@ async def test_markdown_recreated_if_deleted_on_drive(backup, google, repo):
     del google.files[md_id]  # 사용자가 드라이브에서 지움
     await repo.update_life_log(log.id, ai_summary="바뀜")
     await backup.run()
-    assert "바뀜" in google.tree()["Memex 백업"]["기록(읽기용)"]["2026-12.md"].decode()
+    assert "바뀜" in google.tree()["나날 백업"]["기록(읽기용)"]["2026-12.md"].decode()
 
 
 async def test_old_snapshots_pruned(backup, google):
@@ -214,19 +214,19 @@ async def test_old_snapshots_pruned(backup, google):
     db_folder = next(f.id for f in google.files.values() if f.name == "DB")
     t = today(KST)
     names = {
-        f"memex_{(t - timedelta(days=13)).isoformat()}.db": "keep",  # 최근 14일 안
-        f"memex_{(t - timedelta(days=14)).isoformat()}.db": "drop",
-        f"memex_{(t - timedelta(days=40)).replace(day=1).isoformat()}.db": "keep",  # 매월 1일
-        f"memex_{(t - timedelta(days=40)).replace(day=2).isoformat()}.db": "drop",
+        f"nanal_{(t - timedelta(days=13)).isoformat()}.db": "keep",  # 최근 14일 안
+        f"nanal_{(t - timedelta(days=14)).isoformat()}.db": "drop",
+        f"nanal_{(t - timedelta(days=40)).replace(day=1).isoformat()}.db": "keep",  # 매월 1일
+        f"nanal_{(t - timedelta(days=40)).replace(day=2).isoformat()}.db": "drop",
         "내 메모.txt": "keep",  # 사용자가 넣은 파일은 건드리지 않음
     }
     from tests.fake_google import DriveFile
     for i, name in enumerate(names):
         google.files[f"old{i}"] = DriveFile(f"old{i}", name, [db_folder], "application/x-sqlite3")
     report = await backup.run()
-    left = set(google.tree()["Memex 백업"]["DB"])
+    left = set(google.tree()["나날 백업"]["DB"])
     assert report.snapshots_removed == 2
-    assert left == {n for n, v in names.items() if v == "keep"} | {f"memex_{t.isoformat()}.db"}
+    assert left == {n for n, v in names.items() if v == "keep"} | {f"nanal_{t.isoformat()}.db"}
 
 
 async def test_expired_access_token_refreshed(backup, google, repo):
@@ -235,7 +235,7 @@ async def test_expired_access_token_refreshed(backup, google, repo):
     google.expire_access_tokens()
     backup.auth._access_expires = 10**12  # 서버는 만료됐는데 우리는 아직 유효하다고 착각한 상황
     await backup.run()
-    assert "DB" in google.tree()["Memex 백업"]
+    assert "DB" in google.tree()["나날 백업"]
     refreshes = [r for r in google.requests if r.url.host == "oauth2.googleapis.com" and b"refresh_token" in r.content]
     assert len(refreshes) == 1  # 401 → 한 번 갱신 → 계속
 
@@ -264,7 +264,7 @@ async def test_failed_media_retried_next_time(backup, google, media):
     await connect(backup)
     report = await backup.run()
     assert (report.media_uploaded, report.media_failed, report.ok) == (0, 1, False)
-    assert "다음 백업 때 다시" in format_report(report, "Memex 백업")
+    assert "다음 백업 때 다시" in format_report(report, "나날 백업")
     again = await backup.run()
     assert again.media_uploaded == 1 and again.ok
 
@@ -290,7 +290,7 @@ async def test_last_report_and_format(backup):
     await connect(backup)
     report = await backup.run()
     assert await backup.last_report() == report
-    text = format_report(report, "Memex 백업")
+    text = format_report(report, "나날 백업")
     assert text.startswith("☁️ 구글 드라이브 백업 완료") and "(me@example.com)" in text
     assert size_label(1536) == "1.5KB" and size_label(5 * (1 << 20)) == "5.0MB" and size_label(10) == "10B"
 
@@ -326,7 +326,7 @@ async def test_scheduled_run(backup, google, repo):
 
     await connect(backup)
     await backup.scheduled_run(notify)  # 성공: 조용히
-    assert notes == [] and "Memex 백업" in google.tree()
+    assert notes == [] and "나날 백업" in google.tree()
 
     google.quota_full = True
     for _ in range(2):
@@ -370,7 +370,7 @@ async def test_bot_backup_connect_then_run(services, messenger, backup, google):
     logic = BotLogic(services, messenger)
     await logic.backup(42)
     guide = messenger.sent[0]["text"]
-    assert "https://www.google.com/device" in guide and "ABCD-EFGH" in guide and "Memex 가 만든 파일만" in guide
+    assert "https://www.google.com/device" in guide and "ABCD-EFGH" in guide and "나날이 만든 파일만" in guide
 
     await backup._login_task  # 사용자가 허용 → 연결 알림 → 첫 백업
     texts = [m["text"] for m in messenger.sent]
@@ -439,7 +439,7 @@ async def test_api_backup_flow(services, backup, client):
     r = await client.post("/api/v1/backup", headers=H)
     assert r.status_code == 200 and r.json()["message"].startswith("☁️ 구글 드라이브 백업 완료")
     st = (await client.get("/api/v1/backup", headers=H)).json()
-    assert st["last"]["db_name"].startswith("memex_") and "DB 사본" in st["last_message"]
+    assert st["last"]["db_name"].startswith("nanal_") and "DB 사본" in st["last_message"]
 
     assert (await client.post("/api/v1/backup/logout", headers=H)).json()["connected"] is False
     assert not backup.connected
@@ -452,11 +452,11 @@ async def test_backup_endpoints_need_key(client):
 
 
 async def test_bot_web_command(services, messenger):
-    services.settings.public_url = "https://memex.1-2-3-4.sslip.io"
+    services.settings.public_url = "https://nanal.1-2-3-4.sslip.io"
     logic = BotLogic(services, messenger)
     await logic.web(42)
     text = messenger.sent[-1]["text"]
-    assert "https://memex.1-2-3-4.sslip.io" in text and services.settings.api_secret_key in text
+    assert "https://nanal.1-2-3-4.sslip.io" in text and services.settings.api_secret_key in text
     services.settings.api_secret_key = ""
     await logic.web(42)
     assert "API_SECRET_KEY 가 없어" in messenger.sent[-1]["text"]

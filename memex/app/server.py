@@ -146,7 +146,7 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
 
     from app.api.routes import api_router, web_router
 
-    app = FastAPI(title="Memex", version="1.0", lifespan=lifespan)
+    app = FastAPI(title="나날", version="1.0", lifespan=lifespan)
     app.include_router(api_router)
     app.include_router(web_router)
     return app

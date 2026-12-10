@@ -361,10 +361,10 @@ async def export(
     day = today(tz).strftime("%Y%m%d")
     if format == "markdown":
         content = export_markdown(logs, tz=tz, exported_at=stamp)
-        media_type, filename = "text/markdown; charset=utf-8", f"memex_{day}.md"
+        media_type, filename = "text/markdown; charset=utf-8", f"nanal_{day}.md"
     else:
         content = export_json(logs, await svc.repo.all_raw_inputs(), exported_at=stamp)
-        media_type, filename = "application/json", f"memex_{day}.json"
+        media_type, filename = "application/json", f"nanal_{day}.json"
     return Response(
         content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
@@ -466,7 +466,7 @@ async def index():
     page = WEB_DIR / "index.html"
     if page.exists():
         return FileResponse(page, media_type="text/html; charset=utf-8", headers=WEB_HEADERS)
-    return HTMLResponse("<h1>Memex</h1><p>웹 화면 파일(app/web/index.html)이 없어요.</p>", headers=WEB_HEADERS)
+    return HTMLResponse("<h1>나날</h1><p>웹 화면 파일(app/web/index.html)이 없어요.</p>", headers=WEB_HEADERS)
 
 
 @web_router.get("/healthz", include_in_schema=False)
