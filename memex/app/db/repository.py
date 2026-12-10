@@ -340,12 +340,14 @@ class Repository:
             rows = await cur.fetchall()
         return [self._to_log(r) for r in rows]
 
-    async def get_life_logs_by_bot_message(self, bot_message_id: int) -> list[LifeLog]:
-        """봇 확인 메시지 1개에 묶인 기록들 (답장 수정용). 순서 = 메시지의 번호 순서."""
-        async with self._conn.execute(
-            "SELECT * FROM life_logs WHERE bot_message_id = ? AND is_deleted = 0 ORDER BY id",
-            (bot_message_id,),
-        ) as cur:
+    async def get_life_logs_by_bot_message(
+        self, bot_message_id: int, *, include_deleted: bool = False
+    ) -> list[LifeLog]:
+        """봇 확인 메시지 1개에 묶인 기록들 (답장 수정·버튼용). 순서 = 메시지의 번호 순서."""
+        sql = "SELECT * FROM life_logs WHERE bot_message_id = ?"
+        if not include_deleted:
+            sql += " AND is_deleted = 0"
+        async with self._conn.execute(sql + " ORDER BY id", (bot_message_id,)) as cur:
             rows = await cur.fetchall()
         return [self._to_log(r) for r in rows]
 
@@ -393,6 +395,15 @@ class Repository:
         async with self._transaction() as conn:
             cur = await conn.execute(
                 "UPDATE life_logs SET is_deleted = 1, updated_at = ? WHERE id = ? AND is_deleted = 0",
+                (self.now(), log_id),
+            )
+            return cur.rowcount > 0
+
+    async def restore_life_log(self, log_id: int) -> bool:
+        """삭제 되돌리기 (is_deleted = 0). 실제로 바뀌었으면 True."""
+        async with self._transaction() as conn:
+            cur = await conn.execute(
+                "UPDATE life_logs SET is_deleted = 0, updated_at = ? WHERE id = ? AND is_deleted = 1",
                 (self.now(), log_id),
             )
             return cur.rowcount > 0

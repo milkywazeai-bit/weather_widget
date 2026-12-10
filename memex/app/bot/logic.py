@@ -11,13 +11,15 @@ import logging
 from typing import Any, Protocol
 
 from app.bot.album_buffer import DEFAULT_DELAY, AlbumBuffer, AlbumState
-from app.bot.keyboards import BTN_RECENT, BTN_TODAY, main_keyboard
+from app.bot.keyboards import BTN_RECENT, BTN_TODAY, category_keyboard, main_keyboard, parse_callback, result_keyboard
 from app.db.models import LifeLog
-from app.formatting import CATEGORY_EMOJI, WEEKDAYS, format_list_line, format_saved_message, hhmm
+from app.constants import CATEGORIES
+from app.formatting import CATEGORY_EMOJI, WEEKDAYS, format_list_line, format_log_line, format_saved_message, hhmm
 from app.server import AppServices
 from app.services.gemini_service import AIError
 from app.services.ingestion_service import OnDone, ProcessResult
-from app.timeutil import today
+from app.services.export_service import export_json, export_markdown
+from app.timeutil import now_iso, today
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,10 @@ WELCOME_TEXT = """\
 • 음성: 걸으면서 여러 이야기를 말해도 사건별로 나눠 저장
 • 사진: 음식·영수증·장소 (여러 장도 한 번에)
   └ 촬영 시각까지 남기려면 📎 → 파일 로 보내세요
-• 아래 버튼: 오늘 요약, 최근 기록, 원터치 루틴"""
+• 아래 버튼: 오늘 요약, 최근 기록, 원터치 루틴
+
+✏️ 고치기: 봇의 ✅ 메시지에 '답장'으로 "점심 아니고 아침이야"처럼 보내거나 아래 버튼 사용
+🔍 /search 키워드 · 🔄 /retry 실패한 기록 다시 분류 · 💾 /export 전체 백업"""
 
 
 def clip(text: str) -> str:
@@ -45,6 +50,9 @@ class Messenger(Protocol):
 
     async def edit(self, chat_id: int, message_id: int, text: str, *, reply_markup: Any = None) -> None:
         """보낸 메시지를 고친다."""
+
+    async def send_document(self, chat_id: int, filename: str, data: bytes, *, caption: str | None = None) -> None:
+        """파일을 보낸다."""
 
 
 class BotLogic:
@@ -62,8 +70,8 @@ class BotLogic:
     # ── 결과 알림 ───────────────────────────────
 
     def result_markup(self, logs: list[LifeLog]) -> Any:
-        """확인 메시지 아래 붙일 버튼 (7단계: 카테고리 변경·삭제)."""
-        return None
+        """확인 메시지 아래 붙일 버튼: [📂 카테고리 변경] [🗑️ 삭제]."""
+        return result_keyboard(logs)
 
     def result_text(self, result: ProcessResult) -> str:
         if result.ok:
@@ -119,9 +127,15 @@ class BotLogic:
     async def on_start(self, chat_id: int) -> None:
         await self.messenger.send(chat_id, WELCOME_TEXT, reply_markup=self.keyboard)
 
-    async def on_text(self, chat_id: int, message_id: int, text: str) -> None:
+    async def on_text(
+        self, chat_id: int, message_id: int, text: str, *, reply_to_bot_message_id: int | None = None
+    ) -> None:
         stripped = text.strip()
         if not stripped:
+            return
+        if reply_to_bot_message_id is not None and stripped not in (BTN_TODAY, BTN_RECENT, *self.routines):
+            # 봇 메시지에 대한 답장은 항상 '수정 지시'로만 처리 (새 기록과 섞이지 않게)
+            await self.on_reply_edit(chat_id, message_id, reply_to_bot_message_id, stripped)
             return
         if stripped == BTN_TODAY:
             await self.today(chat_id)
@@ -192,6 +206,124 @@ class BotLogic:
 
     async def on_unsupported(self, chat_id: int, message_id: int) -> None:
         await self.messenger.send(chat_id, UNSUPPORTED_TEXT, reply_to=message_id)
+
+    # ── 인라인 버튼 (카테고리 변경 · 삭제) ─────────
+
+    async def render_bot_message(self, chat_id: int, message_id: int, *, reply_markup: Any = "default") -> None:
+        """확인 메시지를 DB의 최신 상태로 다시 그린다 (삭제한 기록은 표시만 남김)."""
+        logs = await self.svc.repo.get_life_logs_by_bot_message(message_id, include_deleted=True)
+        if not logs:
+            return
+        markup = result_keyboard(logs) if reply_markup == "default" else reply_markup
+        await self.messenger.edit(chat_id, message_id, clip(format_saved_message(logs, self.tz)), reply_markup=markup)
+
+    async def on_callback(self, chat_id: int, message_id: int, data: str | None) -> str | None:
+        """버튼을 눌렀을 때. 돌려준 문자열은 화면 위쪽에 잠깐 뜨는 알림."""
+        parsed = parse_callback(data)
+        if parsed is None:
+            return "알 수 없는 버튼이에요."
+        action, log_id, extra = parsed
+        log = await self.svc.repo.get_life_log(log_id, include_deleted=True)
+        # 다른 메시지의 기록을 가리키는 조작된 버튼 방지
+        if log is None or log.bot_message_id != message_id:
+            return "이 기록을 찾을 수 없어요."
+
+        if action == "c":  # 카테고리 고르기 화면
+            if log.is_deleted:
+                return "삭제된 기록이에요."
+            await self.render_bot_message(chat_id, message_id, reply_markup=category_keyboard(log))
+            return None
+        if action == "b":  # 취소
+            await self.render_bot_message(chat_id, message_id)
+            return None
+        if action == "s":  # 카테고리 설정
+            category = CATEGORIES[extra]
+            updated = await self.svc.repo.update_life_log(log_id, category=category)
+            if updated is None:
+                return "삭제된 기록은 바꿀 수 없어요."
+            await self.render_bot_message(chat_id, message_id)
+            return f"📂 '{category}'(으)로 바꿨어요"
+        if action == "d":  # 삭제 (Soft Delete)
+            await self.svc.repo.soft_delete_life_log(log_id)
+            await self.render_bot_message(chat_id, message_id)
+            return "🗑️ 삭제 완료"
+        if action == "u":  # 삭제 되돌리기
+            await self.svc.repo.restore_life_log(log_id)
+            await self.render_bot_message(chat_id, message_id)
+            return "↩️ 되돌렸어요"
+        return None
+
+    # ── 답장으로 자연어 수정 ────────────────────
+
+    async def on_reply_edit(self, chat_id: int, message_id: int, replied_message_id: int, instruction: str) -> None:
+        """봇의 확인 메시지에 '답장'으로 보낸 글 = 그 기록을 고치라는 지시 (새 기록을 만들지 않음)."""
+        logs = await self.svc.repo.get_life_logs_by_bot_message(replied_message_id)
+        if not logs:
+            await self.messenger.send(
+                chat_id,
+                "이 메시지에는 고칠 기록이 없어요.\n새로 기록하려면 답장 없이 그냥 보내 주세요.",
+                reply_to=message_id,
+            )
+            return
+        status_id = await self.messenger.send(chat_id, "✏️ 고치는 중…", reply_to=message_id)
+        try:
+            updated, reply = await self.svc.ingestion.edit_by_instruction(logs, instruction)
+        except AIError as exc:
+            await self.messenger.edit(chat_id, status_id, f"⚠️ 고치지 못했어요: {exc}")
+            return
+        if not updated:
+            await self.messenger.edit(chat_id, status_id, f"🤔 {reply}")
+            return
+        lines = [f"✏️ {reply}"] + [f"→ {format_log_line(log, self.tz)}" for log in updated]
+        await self.messenger.edit(chat_id, status_id, clip("\n".join(lines)))
+        try:
+            await self.render_bot_message(chat_id, replied_message_id)  # 원래 확인 메시지도 최신 내용으로
+        except Exception:
+            logger.warning("원래 확인 메시지 갱신 실패", exc_info=True)
+
+    # ── 검색 · 재시도 · 백업 ────────────────────
+
+    async def search(self, chat_id: int, keyword: str, limit: int = 10) -> None:
+        keyword = keyword.strip()
+        if not keyword:
+            await self.messenger.send(chat_id, "사용법: /search 칼국수\n요약·원문·태그·장소·인물에서 찾아요.")
+            return
+        logs = await self.svc.repo.search_life_logs(keyword, limit=limit)
+        if not logs:
+            await self.messenger.send(chat_id, f"🔍 '{keyword}' 기록이 없어요.")
+            return
+        out = [f"🔍 '{keyword}' 최근 {len(logs)}건", ""]
+        out += [f"{i}. {format_list_line(log, self.tz)}" for i, log in enumerate(logs, start=1)]
+        await self.messenger.send(chat_id, clip("\n".join(out)))
+
+    async def retry(self, chat_id: int) -> None:
+        async def on_done(result: ProcessResult) -> None:
+            raw = await self.svc.repo.get_raw_input(result.raw_input_id)
+            target = raw.telegram_chat_id if raw and raw.telegram_chat_id else chat_id
+            reply_to = raw.telegram_message_id if raw and raw.telegram_chat_id else None
+            await self.show_result(target, result, reply_to=reply_to)
+
+        ids = await self.svc.ingestion.retry_failed(on_done=on_done)
+        if not ids:
+            await self.messenger.send(chat_id, "✨ 다시 분류할 실패 기록이 없어요.")
+            return
+        await self.messenger.send(chat_id, f"🔄 실패했던 기록 {len(ids)}건을 다시 분류할게요. 끝나는 대로 알려 드려요.")
+
+    async def export(self, chat_id: int) -> None:
+        logs = await self.svc.repo.all_life_logs()
+        if not logs:
+            await self.messenger.send(chat_id, "아직 내보낼 기록이 없어요.")
+            return
+        stamp = now_iso(self.tz)
+        day = today(self.tz).strftime("%Y%m%d")
+        markdown = export_markdown(logs, tz=self.tz, exported_at=stamp)
+        full = export_json(logs, await self.svc.repo.all_raw_inputs(), exported_at=stamp)
+        await self.messenger.send_document(
+            chat_id, f"memex_{day}.md", markdown, caption=f"📒 날짜별 기록 {len(logs)}건 (읽기용)"
+        )
+        await self.messenger.send_document(
+            chat_id, f"memex_{day}.json", full, caption="💾 전체 백업 (원본 입력 포함, 복원용)"
+        )
 
     # ── 조회 ────────────────────────────────────
 

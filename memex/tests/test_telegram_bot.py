@@ -178,3 +178,93 @@ async def test_unsupported_message(bot, services):
     await process(bot, make_update(bot, location={"latitude": 37.5, "longitude": 127.0}))
     assert "글·음성·사진" in bot.logic.messenger.sent[0]["text"]
     assert await services.repo.all_raw_inputs() == []
+
+
+# ── 7단계: 버튼·답장·명령어 연결 ────────────────
+
+
+def command(bot, text, **kw):
+    name = text.split()[0]
+    return make_update(bot, text=text, entities=[{"type": "bot_command", "offset": 0, "length": len(name)}], **kw)
+
+
+def callback_update(bot, *, data, message_id, user=ALLOWED_USER):
+    global _update_id
+    _update_id += 1
+    return Update.de_json({
+        "update_id": _update_id,
+        "callback_query": {
+            "id": str(_update_id), "chat_instance": "ci", "data": data,
+            "from": {"id": user, "is_bot": False, "first_name": "나"},
+            "message": {"message_id": message_id, "date": 1765335000, "chat": {"id": user, "type": "private"},
+                        "from": {"id": 1, "is_bot": True, "first_name": "Memex"}, "text": "✅ ..."},
+        },
+    }, bot.app.bot)
+
+
+@pytest.fixture
+def answers(bot, monkeypatch):
+    got = []
+
+    async def fake_answer(self, text=None, *a, **k):
+        got.append(text)
+        return True
+
+    from telegram import CallbackQuery
+    monkeypatch.setattr(CallbackQuery, "answer", fake_answer)
+    return got
+
+
+async def recorded(bot, services, fake_gemini):
+    fake_gemini.models.responses.append(ok())
+    await process(bot, make_update(bot, text="칼국수"))
+    await services.ingestion.wait_idle()
+    msg_id = bot.logic.messenger.edited[-1]["message_id"]
+    (log,) = await services.repo.get_life_logs_by_bot_message(msg_id)
+    return msg_id, log
+
+
+async def test_callback_delete_via_update(bot, services, fake_gemini, answers):
+    msg_id, log = await recorded(bot, services, fake_gemini)
+    await process(bot, callback_update(bot, data=f"d:{log.id}", message_id=msg_id))
+    assert answers == ["🗑️ 삭제 완료"]
+    assert await services.repo.get_life_log(log.id) is None
+
+
+async def test_callback_from_stranger_is_ignored(bot, services, fake_gemini, answers):
+    msg_id, log = await recorded(bot, services, fake_gemini)
+    await process(bot, callback_update(bot, data=f"d:{log.id}", message_id=msg_id, user=STRANGER))
+    assert answers == []
+    assert await services.repo.get_life_log(log.id) is not None
+
+
+async def test_reply_to_bot_message_edits(bot, services, fake_gemini):
+    msg_id, log = await recorded(bot, services, fake_gemini)
+    fake_gemini.models.responses.append({"edits": [{"index": 1, "entry": {
+        **ok()["entries"][0], "amount": 12000}}], "reply": "금액 추가"})
+    reply = {"message_id": msg_id, "date": 1765335000, "chat": {"id": ALLOWED_USER, "type": "private"},
+             "from": {"id": 1, "is_bot": True, "first_name": "Memex"}, "text": "✅ ..."}
+    await process(bot, make_update(bot, text="12000원 추가", reply_to_message=reply))
+    assert (await services.repo.get_life_log(log.id)).amount == 12000
+    assert len(await services.repo.all_raw_inputs()) == 1
+
+
+async def test_reply_to_own_message_is_new_record(bot, services, fake_gemini):
+    fake_gemini.models.responses.append(ok())
+    mine = {"message_id": 5, "date": 1765335000, "chat": {"id": ALLOWED_USER, "type": "private"},
+            "from": {"id": ALLOWED_USER, "is_bot": False, "first_name": "나"}, "text": "예전 글"}
+    await process(bot, make_update(bot, text="덧붙임", reply_to_message=mine))
+    await services.ingestion.wait_idle()
+    assert len(await services.repo.all_raw_inputs()) == 1  # 내 메시지에 대한 답장은 그냥 새 기록
+
+
+async def test_search_retry_export_commands(bot, services, fake_gemini):
+    await recorded(bot, services, fake_gemini)
+    messenger = bot.logic.messenger
+    await process(bot, command(bot, "/search 칼국수"))
+    assert messenger.sent[-1]["text"].startswith("🔍 '칼국수' 최근 1건")
+    await process(bot, command(bot, "/retry"))
+    assert messenger.sent[-1]["text"] == "✨ 다시 분류할 실패 기록이 없어요."
+    await process(bot, command(bot, "/export"))
+    md, js = messenger.documents
+    assert md["filename"].endswith(".md") and js["filename"].endswith(".json")

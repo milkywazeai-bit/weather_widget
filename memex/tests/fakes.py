@@ -41,6 +41,7 @@ class FakeMessenger:
     def __init__(self, *, fail_send: bool = False, fail_edit: bool = False):
         self.sent: list[dict[str, Any]] = []
         self.edited: list[dict[str, Any]] = []
+        self.documents: list[dict[str, Any]] = []
         self.fail_send = fail_send
         self.fail_edit = fail_edit
         self._next_id = 1000
@@ -58,6 +59,9 @@ class FakeMessenger:
             raise RuntimeError("edit 실패")
         self.edited.append({"chat_id": chat_id, "message_id": message_id, "text": text,
                             "reply_markup": reply_markup})
+
+    async def send_document(self, chat_id, filename, data, *, caption=None):
+        self.documents.append({"chat_id": chat_id, "filename": filename, "data": data, "caption": caption})
 
     @property
     def texts(self) -> list[str]:

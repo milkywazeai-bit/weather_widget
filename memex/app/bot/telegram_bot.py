@@ -6,14 +6,17 @@
 
 from __future__ import annotations
 
+import io
 import logging
 from typing import Any
 
-from telegram import BotCommand, Message, ReplyParameters, Update
+from telegram import BotCommand, InputFile, Message, ReplyParameters, Update
 from telegram.constants import ChatType
+from telegram.error import BadRequest
 from telegram.ext import (
     Application,
     ApplicationHandlerStop,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
@@ -33,6 +36,9 @@ NEW_MESSAGES = filters.UpdateType.MESSAGE  # 수정된 메시지(edited_message)
 BOT_COMMANDS = [
     BotCommand("today", "오늘 기록과 3줄 회고"),
     BotCommand("recent", "최근 기록 5개"),
+    BotCommand("search", "키워드로 기록 찾기 (예: /search 칼국수)"),
+    BotCommand("retry", "AI 분류에 실패한 기록 다시 분류"),
+    BotCommand("export", "전체 기록 백업 파일 받기"),
     BotCommand("start", "사용법과 버튼 다시 보기"),
 ]
 
@@ -47,7 +53,14 @@ class PTBMessenger:
         return message.message_id
 
     async def edit(self, chat_id: int, message_id: int, text: str, *, reply_markup: Any = None) -> None:
-        await self.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=reply_markup)
+        try:
+            await self.bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=reply_markup)
+        except BadRequest as exc:
+            if "not modified" not in str(exc).lower():  # 내용이 같아서 못 고친 건 문제 아님
+                raise
+
+    async def send_document(self, chat_id: int, filename: str, data: bytes, *, caption: str | None = None) -> None:
+        await self.bot.send_document(chat_id, InputFile(io.BytesIO(data), filename=filename), caption=caption)
 
 
 def is_allowed(update: Update, allowed_user_id: int) -> bool:
@@ -77,6 +90,10 @@ class TelegramBot:
         app.add_handler(CommandHandler(["start", "help"], self._cmd_start, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("today", self._cmd_today, filters=NEW_MESSAGES))
         app.add_handler(CommandHandler("recent", self._cmd_recent, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("search", self._cmd_search, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("retry", self._cmd_retry, filters=NEW_MESSAGES))
+        app.add_handler(CommandHandler("export", self._cmd_export, filters=NEW_MESSAGES))
+        app.add_handler(CallbackQueryHandler(self._on_callback))
         app.add_handler(MessageHandler(NEW_MESSAGES & (filters.VOICE | filters.AUDIO), self._on_voice))
         app.add_handler(MessageHandler(NEW_MESSAGES & filters.PHOTO, self._on_photo))
         app.add_handler(MessageHandler(NEW_MESSAGES & filters.Document.IMAGE, self._on_image_file))
@@ -99,11 +116,34 @@ class TelegramBot:
     async def _cmd_recent(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await self.logic.recent(update.effective_chat.id)
 
+    async def _cmd_search(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.search(update.effective_chat.id, " ".join(context.args or []))
+
+    async def _cmd_retry(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.retry(update.effective_chat.id)
+
+    async def _cmd_export(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.logic.export(update.effective_chat.id)
+
+    async def _on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if query.message is None:
+            await query.answer()
+            return
+        notice = await self.logic.on_callback(query.message.chat.id, query.message.message_id, query.data)
+        await query.answer(notice)
+
     # ── 메시지 ──────────────────────────────────
 
     async def _on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         msg = update.effective_message
-        await self.logic.on_text(msg.chat_id, msg.message_id, msg.text or "")
+        replied = msg.reply_to_message
+        bot_reply_id = (
+            replied.message_id
+            if replied is not None and replied.from_user is not None and replied.from_user.id == self.app.bot.id
+            else None
+        )
+        await self.logic.on_text(msg.chat_id, msg.message_id, msg.text or "", reply_to_bot_message_id=bot_reply_id)
 
     async def _download(self, msg: Message, file_id: str, file_size: int | None) -> bytes | None:
         if file_size and file_size > MAX_DOWNLOAD_BYTES:

@@ -75,11 +75,16 @@ def format_list_line(log: LifeLog, tz: ZoneInfo) -> str:
 
 
 def format_saved_message(logs: list[LifeLog], tz: ZoneInfo) -> str:
-    """저장 직후 확인 메시지. 1건이면 한 줄, 여러 건이면 번호를 붙인다."""
+    """저장 직후 확인 메시지. 1건이면 한 줄, 여러 건이면 번호를 붙인다. 삭제한 기록은 표시만 남긴다."""
     if not logs:
         return "저장된 기록이 없어요."
     if len(logs) == 1:
-        return f"✅ {format_log_line(logs[0], tz)}"
+        log = logs[0]
+        if log.is_deleted:
+            return f"🗑️ 삭제 완료\n{format_log_line(log, tz)}"
+        return f"✅ {format_log_line(log, tz)}"
     lines = [f"✅ {len(logs)}개의 기록으로 나눠 저장했어요"]
-    lines += [f"{i}. {format_log_line(log, tz)}" for i, log in enumerate(logs, start=1)]
+    for i, log in enumerate(logs, start=1):
+        mark = "🗑️ 삭제됨 · " if log.is_deleted else ""
+        lines.append(f"{i}. {mark}{format_log_line(log, tz)}")
     return "\n".join(lines)
