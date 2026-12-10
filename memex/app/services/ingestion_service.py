@@ -214,8 +214,13 @@ class IngestionService:
         telegram_chat_id: int | None = None,
         telegram_message_id: int | None = None,
         on_done: OnDone | None = None,
+        wait: bool = False,
     ) -> ProcessResult | RawInput:
-        """카테고리가 지정된 루틴은 AI 없이 즉시 기록(ProcessResult), 아니면 일반 입력처럼 AI 분류(RawInput)."""
+        """카테고리가 지정된 루틴은 AI 없이 즉시 기록(ProcessResult).
+
+        카테고리가 없으면 일반 입력처럼 AI 분류: ``wait`` 이면 끝날 때까지 기다려 ProcessResult,
+        아니면 백그라운드로 예약하고 RawInput 을 바로 돌려준다.
+        """
         raw = await self.create_input(
             source=source,
             input_type="routine",
@@ -225,6 +230,8 @@ class IngestionService:
             extra_metadata={"routine": routine.label},
         )
         if routine.category is None:
+            if wait:
+                return await self.process(raw.id)
             self.submit(raw.id, on_done=on_done)
             return raw
         entry = NewLifeLog(

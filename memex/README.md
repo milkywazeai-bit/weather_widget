@@ -7,8 +7,8 @@
 - 개발 규칙: [`CLAUDE.md`](CLAUDE.md)
 - 구현 계획·결정 사항: [`docs/PLAN_PHASE1.md`](docs/PLAN_PHASE1.md)
 
-> 🚧 **개발 진행 중 (Phase 1)** — 지금은 4단계(공통 수집 파이프라인)까지 완성된 상태입니다.
-> 봇 실행 방법(`python main.py`)은 이후 단계에서 이 문서에 추가됩니다.
+> 🚧 **개발 진행 중 (Phase 1)** — 지금은 5단계(REST API)까지 완성된 상태입니다.
+> 지금은 API로 기록할 수 있고, 텔레그램 봇은 6~7단계에서 붙습니다.
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | 2 | DB 저장소, 사진·음성 파일 보관 | ✅ 완료 |
 | 3 | Gemini AI 분류 (분류·답장 수정·3줄 회고) | ✅ 완료 |
 | 4 | 공통 수집 파이프라인 (Save-First), 사진 촬영 정보 | ✅ 완료 |
-| 5 | REST API | ⏳ |
+| 5 | REST API + 인증 | ✅ 완료 |
 | 6~7 | 텔레그램 봇 | ⏳ |
 | 8 | 웹 타임라인 뷰어 | ⏳ |
 | 8.5 | 구글 드라이브 자동 백업 | ⏳ |
@@ -103,7 +103,38 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ROUTINES=☕ 모닝커피=모닝커피 마심;💊 영양제=영양제 먹음
 ```
 
-## 5. 테스트 실행 (정상 동작 확인)
+## 5. 실행하기
+
+```bash
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python main.py
+```
+
+`📒 Memex 실행 중 → http://127.0.0.1:8000` 이 보이면 성공입니다. 끄려면 `Ctrl + C`.
+
+- 꺼져 있던 동안 처리하지 못한 기록은 다시 켤 때 자동으로 이어서 분류합니다.
+- 브라우저에서 http://127.0.0.1:8000/docs 를 열면 API 를 화면에서 바로 시험해 볼 수 있습니다
+  (오른쪽 위 **Authorize** 에 `API_SECRET_KEY` 값 입력).
+
+### API 빠른 안내 (위젯·단축어·웨어러블 연결용)
+
+모든 요청에 헤더 `X-API-Key: <API_SECRET_KEY>` 가 필요합니다.
+
+| 하는 일 | 요청 |
+|---|---|
+| 글 기록 | `POST /api/v1/logs` JSON `{"text": "칼국수 먹었다"}` |
+| 사진·음성 기록 | `POST /api/v1/logs` multipart: `text`(선택), `files`(여러 개), `source=shortcut` |
+| 루틴 버튼 | `POST /api/v1/logs` JSON `{"routine": "☕ 모닝커피", "source": "widget"}` |
+| 결과까지 기다리기 | 위 요청에 `wait=true` → 응답의 `message` 에 `✅ [식사] 12:15 \| …` |
+| 목록·검색 | `GET /api/v1/logs?start_date=2026-12-01&end_date=2026-12-10&category=식사&q=칼국수&page=1&size=50` |
+| 수정 | `PATCH /api/v1/logs/{id}` JSON `{"category": "소비/장소", "amount": 12000}` |
+| 삭제 (복구 가능) | `DELETE /api/v1/logs/{id}` |
+| 하루 3줄 회고 | `POST /api/v1/summary/daily` JSON `{"date": "2026-12-10"}` |
+| 전체 백업 | `GET /api/v1/export?format=json` 또는 `format=markdown` |
+
+`source` 는 `widget`, `shortcut`, `wearable`, `web` 중 하나입니다 (기본 `web`).
+
+## 6. 테스트 실행 (정상 동작 확인)
 
 ```bash
 pytest
@@ -117,7 +148,7 @@ pytest
 
 ```
 memex/
-├── main.py                  # (5단계 이후) 실행 진입점
+├── main.py                  # 실행 진입점 (웹·API·봇을 한 번에)
 ├── config/routines.json     # 원터치 루틴 버튼
 ├── app/
 │   ├── config.py            # .env · 루틴 설정 로드
@@ -127,7 +158,8 @@ memex/
 │   ├── schemas.py           # AI 출력 형식(JSON 스키마)
 │   ├── services/            # 파일 보관 · AI 분류(gemini_service, prompts, ai_parser) · 수집 파이프라인(ingestion_service) · 사진 정보(photo_metadata)
 │   ├── bot/                 # (6~7단계) 텔레그램 봇
-│   ├── api/                 # (5단계) REST API
+│   ├── server.py            # 앱 조립 (DB·서비스·웹서버 시작/종료)
+│   ├── api/                 # REST API (routes) · X-API-Key 인증 (auth)
 │   └── web/                 # (8단계) 웹 타임라인 뷰어
 ├── data/                    # 내 기록 DB와 사진·음성 (자동 생성, 깃허브 제외)
 └── tests/                   # 자동 테스트

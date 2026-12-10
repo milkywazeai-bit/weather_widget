@@ -237,6 +237,12 @@ class Repository:
             rows = await cur.fetchall()
         return [self._to_raw(r) for r in rows]
 
+    async def all_raw_inputs(self) -> list[RawInput]:
+        """내보내기용: 전체 원본 입력 (id 순)."""
+        async with self._conn.execute("SELECT * FROM raw_inputs ORDER BY id") as cur:
+            rows = await cur.fetchall()
+        return [self._to_raw(r) for r in rows]
+
     # ── life_logs ───────────────────────────────────
 
     async def save_life_logs(
