@@ -128,7 +128,7 @@ python main.py
 | 결과까지 기다리기 | 위 요청에 `wait=true` → 응답의 `message` 에 `✅ [식사] 12:15 \| …` |
 | 목록·검색 | `GET /api/v1/logs?start_date=2026-12-01&end_date=2026-12-10&category=식사&q=칼국수&page=1&size=50` |
 | 수정 | `PATCH /api/v1/logs/{id}` JSON `{"category": "소비/장소", "amount": 12000}` |
-| 삭제 (복구 가능) | `DELETE /api/v1/logs/{id}` |
+| 삭제 (DB에는 보관됨) | `DELETE /api/v1/logs/{id}` |
 | 하루 3줄 회고 | `POST /api/v1/summary/daily` JSON `{"date": "2026-12-10"}` |
 | 전체 백업 | `GET /api/v1/export?format=json` 또는 `format=markdown` |
 
