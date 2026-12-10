@@ -65,6 +65,15 @@ def format_log_line(log: LifeLog, tz: ZoneInfo) -> str:
     return line
 
 
+def format_list_line(log: LifeLog, tz: ZoneInfo) -> str:
+    """목록용 한 줄 (날짜 항상 표시). 예: ``12/10(목) 12:15 [식사] 점심 칼국수 #점심 #칼국수``"""
+    event = parse_iso(log.event_time, tz)
+    line = f"{event:%m/%d}({WEEKDAYS[event.weekday()]}) {event:%H:%M} [{log.category}] {log.ai_summary}"
+    if log.sub_tags:
+        line += " " + " ".join(f"#{t}" for t in log.sub_tags[:4])
+    return line
+
+
 def format_saved_message(logs: list[LifeLog], tz: ZoneInfo) -> str:
     """저장 직후 확인 메시지. 1건이면 한 줄, 여러 건이면 번호를 붙인다."""
     if not logs:

@@ -33,3 +33,32 @@ class FakeGeminiClient:
     @property
     def calls(self):
         return self.models.calls
+
+
+class FakeMessenger:
+    """텔레그램 대신 보낸/고친 메시지를 기록한다."""
+
+    def __init__(self, *, fail_send: bool = False, fail_edit: bool = False):
+        self.sent: list[dict[str, Any]] = []
+        self.edited: list[dict[str, Any]] = []
+        self.fail_send = fail_send
+        self.fail_edit = fail_edit
+        self._next_id = 1000
+
+    async def send(self, chat_id, text, *, reply_to=None, reply_markup=None):
+        if self.fail_send:
+            raise RuntimeError("send 실패")
+        self._next_id += 1
+        self.sent.append({"chat_id": chat_id, "text": text, "reply_to": reply_to,
+                          "reply_markup": reply_markup, "message_id": self._next_id})
+        return self._next_id
+
+    async def edit(self, chat_id, message_id, text, *, reply_markup=None):
+        if self.fail_edit:
+            raise RuntimeError("edit 실패")
+        self.edited.append({"chat_id": chat_id, "message_id": message_id, "text": text,
+                            "reply_markup": reply_markup})
+
+    @property
+    def texts(self) -> list[str]:
+        return [m["text"] for m in self.sent] + [m["text"] for m in self.edited]

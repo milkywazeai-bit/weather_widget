@@ -58,11 +58,27 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
         app.state.services = svc
         for warning in svc.settings.warnings():
             logger.warning(warning)
+
+        bot = None
+        if svc.settings.telegram_enabled:
+            from app.bot.telegram_bot import TelegramBot
+
+            try:
+                bot = TelegramBot(svc)
+                await bot.start()
+            except Exception:
+                # 토큰 오류·네트워크 문제가 있어도 웹·API 는 계속 동작하게 한다
+                logger.exception("텔레그램 봇을 시작하지 못했어요. TELEGRAM_BOT_TOKEN 과 인터넷 연결을 확인하세요.")
+                bot = None
+        app.state.bot = bot
+
         if owned:
-            await svc.ingestion.recover_pending()
+            await svc.ingestion.recover_pending(on_done=bot.notify_recovered if bot else None)
         try:
             yield
         finally:
+            if bot is not None:
+                await bot.stop()
             await svc.ingestion.shutdown()
             if owned:
                 await svc.db.close()
