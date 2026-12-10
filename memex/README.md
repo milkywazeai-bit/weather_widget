@@ -5,19 +5,21 @@
 
 - 상세 기획서: [`docs/SPEC_PHASE1.md`](docs/SPEC_PHASE1.md)
 - 개발 규칙: [`CLAUDE.md`](CLAUDE.md)
+- 구현 계획·결정 사항: [`docs/PLAN_PHASE1.md`](docs/PLAN_PHASE1.md)
 
-> 🚧 **개발 진행 중 (Phase 1)** — 지금은 1단계(뼈대·설정)까지 완성된 상태입니다.
+> 🚧 **개발 진행 중 (Phase 1)** — 지금은 2단계(DB 저장소)까지 완성된 상태입니다.
 > 봇 실행 방법(`python main.py`)은 이후 단계에서 이 문서에 추가됩니다.
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | 뼈대, 설정(.env), 루틴 버튼, 시간 처리 | ✅ 완료 |
-| 2 | DB 저장소 | ⏳ |
+| 2 | DB 저장소, 사진·음성 파일 보관 | ✅ 완료 |
 | 3 | Gemini AI 분류 | ⏳ |
 | 4 | 공통 수집 파이프라인 (Save-First) | ⏳ |
 | 5 | REST API | ⏳ |
 | 6~7 | 텔레그램 봇 | ⏳ |
 | 8 | 웹 타임라인 뷰어 | ⏳ |
+| 8.5 | 구글 드라이브 자동 백업 | ⏳ |
 | 9 | 실제 기기 테스트 · 최종 안내 | ⏳ |
 
 ---
@@ -121,8 +123,8 @@ memex/
 │   ├── config.py            # .env · 루틴 설정 로드
 │   ├── constants.py         # 7개 카테고리 등 고정 값
 │   ├── timeutil.py          # 한국 시간(KST) 처리
-│   ├── db/                  # (2단계) SQLite 저장소
-│   ├── services/            # (3~4단계) AI 분류 · 공통 수집 파이프라인
+│   ├── db/                  # SQLite 저장소 (모든 SQL은 repository.py 에만)
+│   ├── services/            # 파일 보관(media_storage) · (3~4단계) AI 분류 · 수집 파이프라인
 │   ├── bot/                 # (6~7단계) 텔레그램 봇
 │   ├── api/                 # (5단계) REST API
 │   └── web/                 # (8단계) 웹 타임라인 뷰어
