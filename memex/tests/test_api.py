@@ -89,6 +89,13 @@ ENDPOINTS = [
     ("POST", "/api/v1/summary/daily"),
     ("GET", "/api/v1/export"),
     ("GET", "/api/v1/media/2026/12/a.jpg"),
+    ("POST", "/api/v1/logs/1/restore"),
+    ("GET", "/api/v1/routines"),
+    ("GET", "/api/v1/inputs"),
+    ("GET", "/api/v1/inputs/1"),
+    ("POST", "/api/v1/retry"),
+    ("GET", "/api/v1/stats/days?start_date=2026-12-01&end_date=2026-12-10"),
+    ("GET", "/api/v1/categories"),
 ]
 
 

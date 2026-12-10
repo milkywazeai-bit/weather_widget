@@ -462,6 +462,15 @@ class Repository:
             (count,) = await cur.fetchone()
         return count
 
+    async def day_counts(self, start: str, end: str) -> list[tuple[str, int]]:
+        """[(YYYY-MM-DD, 건수)] — 웹 달력용. event_time 이 현지 시각 문자열이라 앞 10자가 날짜."""
+        async with self._conn.execute(
+            """SELECT substr(event_time, 1, 10) AS day, COUNT(*) FROM life_logs
+               WHERE is_deleted = 0 AND event_time >= ? AND event_time < ? GROUP BY day ORDER BY day""",
+            (start, end),
+        ) as cur:
+            return [(row[0], row[1]) for row in await cur.fetchall()]
+
     async def recent_life_logs(self, limit: int = 5) -> list[LifeLog]:
         """최근에 *저장된* 순서 (event_time 이 아니라 저장 순서)."""
         async with self._conn.execute(

@@ -63,3 +63,32 @@ class DailySummaryResponse(BaseModel):
     lines: list[str]
     logs: list[LifeLog]
     message: str
+
+
+class RoutineOut(BaseModel):
+    label: str
+    text: str
+    category: str | None = None
+
+
+class InputStatus(BaseModel):
+    """아직 연대기에 안 들어간 원본 (분류 중 · 실패)."""
+
+    id: int
+    source: str
+    input_type: str
+    raw_text: str | None = None
+    media_paths: list[str]
+    recorded_at: str
+    status: str
+    error_message: str | None = None
+
+
+class InputsResponse(BaseModel):
+    pending: list[InputStatus]
+    failed: list[InputStatus]
+
+
+class DayCount(BaseModel):
+    date: Date
+    count: int

@@ -18,14 +18,18 @@ from starlette.datastructures import UploadFile
 from app.api.auth import require_api_key
 from app.api.schemas import (
     DailySummaryRequest,
+    DayCount,
+    InputsResponse,
+    InputStatus,
+    RoutineOut,
     DailySummaryResponse,
     LogCreateJSON,
     LogCreateResponse,
     LogListResponse,
     LogPatch,
 )
-from app.constants import STATUS_FAILED, STATUS_PROCESSED
-from app.db.models import Category, LifeLog, LifeLogQuery
+from app.constants import STATUS_FAILED, STATUS_PENDING, STATUS_PROCESSED
+from app.db.models import Category, LifeLog, LifeLogQuery, RawInput
 from app.formatting import format_saved_message
 from app.server import AppServices
 from app.services.export_service import export_json, export_markdown
@@ -262,6 +266,62 @@ async def delete_log(log_id: int, svc: AppServices = Depends(services)):
     return {"id": log_id, "deleted": True, "message": "🗑️ 삭제 완료"}
 
 
+@api_router.post("/logs/{log_id}/restore", response_model=LifeLog)
+async def restore_log(log_id: int, svc: AppServices = Depends(services)):
+    """삭제 되돌리기."""
+    await svc.repo.restore_life_log(log_id)
+    return await _get_or_404(svc, log_id)
+
+
+@api_router.get("/routines", response_model=list[RoutineOut])
+async def list_routines(svc: AppServices = Depends(services)):
+    return [RoutineOut(label=r.label, text=r.text, category=r.category) for r in svc.settings.routine_list]
+
+
+def _input_status(raw: RawInput) -> InputStatus:
+    return InputStatus.model_validate(raw.model_dump())
+
+
+@api_router.get("/inputs", response_model=InputsResponse)
+async def list_inputs(svc: AppServices = Depends(services)):
+    """분류 중이거나 실패한 원본 (웹에서 '분류 중 n건 · 실패 n건' 표시용)."""
+    pending = await svc.repo.list_raw_inputs(STATUS_PENDING, limit=50)
+    failed = await svc.repo.list_raw_inputs(STATUS_FAILED, limit=50)
+    return InputsResponse(
+        pending=[_input_status(r) for r in pending], failed=[_input_status(r) for r in failed]
+    )
+
+
+@api_router.get("/inputs/{raw_id}", response_model=InputStatus)
+async def get_input(raw_id: int, svc: AppServices = Depends(services)):
+    """기록의 원본 입력 (원문 보기용)."""
+    raw = await svc.repo.get_raw_input(raw_id)
+    if raw is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="원본을 찾을 수 없어요.")
+    return _input_status(raw)
+
+
+@api_router.post("/retry")
+async def retry_failed(svc: AppServices = Depends(services)):
+    ids = await svc.ingestion.retry_failed()
+    message = f"🔄 {len(ids)}건을 다시 분류할게요." if ids else "✨ 다시 분류할 실패 기록이 없어요."
+    return {"count": len(ids), "raw_input_ids": ids, "message": message}
+
+
+@api_router.get("/stats/days", response_model=list[DayCount])
+async def day_counts(
+    svc: AppServices = Depends(services),
+    start_date: date = Query(..., description="YYYY-MM-DD"),
+    end_date: date = Query(..., description="YYYY-MM-DD (포함)"),
+):
+    """날짜별 기록 수 (달력 점 표시용). 최대 400일."""
+    if start_date > end_date or (end_date - start_date).days > 400:
+        raise _bad_request("기간이 올바르지 않아요 (최대 400일).")
+    tz = svc.settings.tz
+    rows = await svc.repo.day_counts(day_range(start_date, tz)[0], day_range(end_date, tz)[1])
+    return [DayCount(date=d, count=n) for d, n in rows]
+
+
 @api_router.get("/categories", response_model=list[Category])
 async def list_categories(svc: AppServices = Depends(services), include_inactive: bool = False):
     """카테고리 목록 (웹 필터·색상용). include_inactive=true 면 병합돼 숨겨진 것도."""
@@ -322,12 +382,25 @@ async def get_media(path: str, svc: AppServices = Depends(services)):
 # ── 웹 ─────────────────────────────────────────
 
 
+# 웹 화면은 외부 파일을 하나도 불러오지 않는다 → 다른 곳으로 기록이 새어 나가지 않도록 브라우저에 못 박아 둔다
+WEB_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",
+}
+
+
 @web_router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def index():
     page = WEB_DIR / "index.html"
     if page.exists():
-        return FileResponse(page, media_type="text/html; charset=utf-8")
-    return HTMLResponse("<h1>Memex</h1><p>웹 타임라인은 8단계에서 추가됩니다.</p>")
+        return FileResponse(page, media_type="text/html; charset=utf-8", headers=WEB_HEADERS)
+    return HTMLResponse("<h1>Memex</h1><p>웹 화면 파일(app/web/index.html)이 없어요.</p>", headers=WEB_HEADERS)
 
 
 @web_router.get("/healthz", include_in_schema=False)
