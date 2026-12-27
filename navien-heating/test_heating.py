@@ -60,7 +60,7 @@ class House:
 
 class ControllerTest(unittest.TestCase):
     def make(self, low, at="2027-01-10T00:00", app_lag=0, slots=None):
-        config = Config({"latitude": 0, "longitude": 0,
+        config = Config({"latitude": 0, "longitude": 0, "mild_from": "03:00",
                          "slots": slots or [{"start": "00:10", "end": "00:20"},
                                             {"start": "03:00", "end": "03:20"},
                                             {"start": "20:00", "end": "20:40", "preheat": True}]})
@@ -76,7 +76,7 @@ class ControllerTest(unittest.TestCase):
                           self.told.append, house.now, house.sleep)
 
     def test_mild_leaves_app_alone(self):
-        house, c = self.make(0)
+        house, c = self.make(-1)
         c.step()
         self.assertEqual(house.opens, 0)
 
@@ -121,6 +121,19 @@ class ControllerTest(unittest.TestCase):
             house, c = self.make(low, at="2027-01-10T19:00")
             c.step()
             self.assertEqual(bool(house.opens), opens)
+
+    def test_mild_night_rests_between_preheat_and_resume(self):
+        slots = [{"start": "20:00", "end": "20:40", "preheat": True}, {"start": "23:00", "end": "23:10"},
+                 {"start": "00:10", "end": "00:20"}, {"start": "03:00", "end": "03:10"},
+                 {"start": "04:00", "end": "04:20"}]
+        for low in (0, 4.9):
+            house, c = self.make(low, at="2027-01-10T19:00", slots=slots)
+            for _ in range(5):
+                c.step()
+            on = [at for at, v in house.log if v == 40]
+            off = [at for at, v in house.log if v == 20]
+            self.assertEqual(on, ["20:00", "23:00", "00:10", "03:00", "04:00"])
+            self.assertEqual(off, ["20:40", "23:00", "00:10", "03:10", "04:10"])
 
     def test_manual_setting_is_respected(self):
         for low in (6, -7):
@@ -182,7 +195,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(sum("로그인 실패" in t for t in self.told), 1)
 
     def test_no_forecast_leaves_app_alone(self):
-        house, c = self.make(0)
+        house, c = self.make(-1)
 
         def broken(*_):
             raise NavienError("예보 없음")
@@ -193,7 +206,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(len(self.told), 1)
 
     def test_steps_do_not_repeat_and_decide_once_per_night(self):
-        house, c = self.make(0, at="2027-01-10T19:00")
+        house, c = self.make(-1, at="2027-01-10T19:00")
         for _ in range(3):
             c.step()
         self.assertEqual(c.store.data["done"][:16], "2027-01-11T03:00")

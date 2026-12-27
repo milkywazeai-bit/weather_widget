@@ -3,6 +3,7 @@
   "longitude": 126.978,
   "on_celsius": 40,
   "off_celsius": 20,
+  "mild_from": "02:00",
   "slots": [
     {"start": "01:00", "end": "01:10"},
     {"start": "02:00", "end": "02:10"},

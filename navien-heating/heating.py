@@ -36,6 +36,8 @@ class Config:
     def __init__(self, raw: dict) -> None:
         self.lat, self.lon = float(raw["latitude"]), float(raw["longitude"])
         self.on, self.off = float(raw.get("on_celsius", 40)), float(raw.get("off_celsius", 20))
+        # 0~5℃ 인 밤에는 예열 뒤 이 시각까지 쉰다
+        self.mild_from = dt.time.fromisoformat(raw["mild_from"])
         self.slots = []
         for item in raw["slots"]:
             start, end = dt.time.fromisoformat(item["start"]), dt.time.fromisoformat(item["end"])
@@ -61,6 +63,15 @@ def run_minutes(low: float) -> int:
     if low >= -10:
         return 15
     return 20
+
+
+def describe(low: float, config: Config) -> str:
+    minutes = run_minutes(low)
+    if minutes == 0:
+        return "가동 안 함"
+    if low >= 0:
+        return f"예열 뒤 쉬고 {config.mild_from:%H:%M}부터 1회 {minutes}분"
+    return f"1회 {minutes}분"
 
 
 def night_of(when: dt.datetime) -> dt.date:
@@ -164,14 +175,17 @@ class Controller:
         if self.store.data.get("night") != night.isoformat():
             low = self._get_low(self.config, night)
             self.store.set(night=night.isoformat(), low=low)
-            minutes = run_minutes(low)
-            self.tell(f"오늘 밤 예상 최저 {low:g}℃ → " + (f"1회 {minutes}분" if minutes else "가동 안 함"))
+            self.tell(f"오늘 밤 예상 최저 {low:g}℃ → {describe(low, self.config)}")
         return self.store.data["low"]
 
     # -- 예약 한 칸 --
 
     def handle(self, slot: Slot) -> None:
-        minutes = run_minutes(self.low_for(slot))
+        low = self.low_for(slot)
+        minutes = run_minutes(low)
+        resume = dt.datetime.combine(night_of(slot.start) + dt.timedelta(days=1), self.config.mild_from, KST)
+        if low >= 0 and not slot.preheat and slot.start < resume:
+            minutes = 0
         until = slot.start + dt.timedelta(minutes=minutes)
         if minutes == 0:
             self.turn_off_early(slot, slot.start + LAG)
@@ -339,7 +353,7 @@ def cmd_test() -> None:
 def cmd_forecast(config: Config) -> None:
     night = night_of(dt.datetime.now(KST))
     low = fetch_low(config, night)
-    print(f"{night} 밤 예상 최저 {low:g}℃ → 1회 {run_minutes(low)}분")
+    print(f"{night} 밤 예상 최저 {low:g}℃ → {describe(low, config)}")
 
 
 def main() -> None:
