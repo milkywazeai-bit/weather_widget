@@ -210,7 +210,23 @@ class ControllerTest(unittest.TestCase):
         for _ in range(3):
             c.step()
         self.assertEqual(c.store.data["done"][:16], "2027-01-11T03:00")
-        self.assertEqual(len(self.told), 1)
+        self.assertEqual(len(self.told), 2)  # 밤 계획 + 아침 결과
+        self.assertIn("예열 뒤 1회 10분", self.told[0])
+        self.assertEqual(self.told[1], "밤사이 결과: 문제 없음\n· 03:00 10분으로 줄임\n· 나머지 2번은 앱 예약에 맡김")
+        self.assertGreaterEqual(house.time.strftime("%H:%M"), "03:25")
+
+    def test_summary_flags_trouble_and_starts_fresh_each_night(self):
+        house, c = self.make(-7, at="2027-01-10T19:00")
+        house.fail = lambda op, t: NavienError("x") if t.day == 11 else None
+        for _ in range(3):
+            c.step()
+        self.assertIn("문제가 있었습니다", self.told[-1])
+        self.assertEqual(self.told[-1].count("실패"), 2)
+        house.fail = lambda op, t: None
+        for _ in range(3):
+            c.step()
+        self.assertEqual(self.told[-1].splitlines(), ["밤사이 결과: 문제 없음", "· 00:10 15분으로 늘림",
+                                                      "· 03:00 15분으로 줄임", "· 나머지 1번은 앱 예약에 맡김"])
 
 
 class PureTest(unittest.TestCase):

@@ -25,6 +25,7 @@
 앱 예약을 바꾸면 `config.json` 도 같이 바꿔야 합니다.
 
 휴대폰 알림은 선택입니다. `/opt/navien-heating/telegram.env` 에 `TELEGRAM_TOKEN=` 과
-`TELEGRAM_CHAT_ID=` 를 넣으면 텔레그램으로 옵니다. 없으면 기록에만 남습니다.
+`TELEGRAM_CHAT_ID=` 를 넣으면 밤 계획, 아침 결과, 실패를 텔레그램으로 보냅니다. 없으면 기록에만
+남습니다. `sudo navien-heating notify` 로 시험합니다.
 
 테스트: `python3 -m unittest`

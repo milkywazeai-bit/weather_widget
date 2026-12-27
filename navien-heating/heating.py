@@ -71,7 +71,7 @@ def describe(low: float, config: Config) -> str:
         return "가동 안 함"
     if low >= 0:
         return f"예열 뒤 쉬고 {config.mild_from:%H:%M}부터 1회 {minutes}분"
-    return f"1회 {minutes}분"
+    return f"예열 뒤 1회 {minutes}분"
 
 
 def night_of(when: dt.datetime) -> dt.date:
@@ -131,18 +131,20 @@ class Store:
         temp.replace(self._path)
 
 
-def notify(text: str) -> None:
+def notify(text: str) -> bool:
     LOG.info("알림: %s", text)
     token, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not (token and chat):
-        return
+        return False
     import requests
 
     try:
         requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
                       json={"chat_id": chat, "text": f"[보일러] {text}"}, timeout=15).raise_for_status()
+        return True
     except requests.RequestException as err:
         LOG.warning("텔레그램 전송 실패: %s", type(err).__name__)  # 주소에 토큰이 있어 내용은 안 남긴다
+        return False
 
 
 class Controller:
@@ -175,12 +177,16 @@ class Controller:
         if self.store.data.get("night") != night.isoformat():
             low = self._get_low(self.config, night)
             self.store.set(night=night.isoformat(), low=low)
-            self.tell(f"오늘 밤 예상 최저 {low:g}℃ → {describe(low, self.config)}")
+            text = f"오늘 밤 예상 최저 {low:g}℃ → {describe(low, self.config)}"
+            if self.store.data.get("auth_blocked"):
+                text += "\n⚠️ 로그인 문제로 자동 제어가 멈춰 있어 앱 예약대로만 돕니다."
+            self.tell(text)
         return self.store.data["low"]
 
     # -- 예약 한 칸 --
 
-    def handle(self, slot: Slot) -> None:
+    def handle(self, slot: Slot) -> str | None:
+        """한 일을 한 줄로 돌려준다. 앱 예약에 맡겼으면 None."""
         low = self.low_for(slot)
         minutes = run_minutes(low)
         resume = dt.datetime.combine(night_of(slot.start) + dt.timedelta(days=1), self.config.mild_from, KST)
@@ -188,15 +194,16 @@ class Controller:
             minutes = 0
         until = slot.start + dt.timedelta(minutes=minutes)
         if minutes == 0:
-            self.turn_off_early(slot, slot.start + LAG)
+            return self.turn_off_early(slot, slot.start + LAG, "쉼")
         elif slot.preheat:
-            return  # 집을 처음 데우는 예약은 앱에 적힌 길이 그대로 둔다
+            return None  # 집을 처음 데우는 예약은 앱에 적힌 길이 그대로 둔다
         elif until < slot.end:
-            self.turn_off_early(slot, until)
+            return self.turn_off_early(slot, until, f"{minutes}분으로 줄임")
         elif until > slot.end:
-            self.extend(slot, until)
+            return self.extend(slot, until, f"{minutes}분으로 늘림")
+        return None
 
-    def turn_off_early(self, slot: Slot, at: dt.datetime) -> None:
+    def turn_off_early(self, slot: Slot, at: dt.datetime, done: str) -> str:
         """앱의 끄기 예약보다 먼저 `at` 에 끈다. 따뜻한 날은 켜지자마자 끈다."""
         self.sleep_until(at)
         while self.now() < slot.end:
@@ -209,15 +216,16 @@ class Controller:
                     if state.setting == self.config.on:
                         boiler.set_inside(self.config.off)
                         LOG.info("%s 가동을 일찍 껐습니다.", f"{slot.start:%H:%M}")
-                        return
+                        return done
                     if self.now() > slot.start + APP_GRACE:
-                        return  # 앱 예약이 켜지 않았다
+                        return "앱 예약이 켜지지 않음"
             except NavienError as err:
                 self._failed(err)
             self._sleep(30)
         self.tell(f"{slot.start:%H:%M} 가동을 일찍 끄지 못했습니다. 앱 예약대로 돌았습니다.")
+        return "⚠️ 일찍 끄기 실패"
 
-    def extend(self, slot: Slot, until: dt.datetime) -> None:
+    def extend(self, slot: Slot, until: dt.datetime, done: str) -> str:
         """추운 날. 앱 예약이 끈 직후 다시 켰다가 `until` 에 끈다."""
         self.sleep_until(slot.end + LAG)
         while self.now() < until - dt.timedelta(minutes=1):
@@ -241,14 +249,14 @@ class Controller:
         else:
             if not self.store.data.get("pending_off"):
                 self.tell(f"{slot.start:%H:%M} 연장에 실패했습니다. 원래 예약만큼만 돌았습니다.")
-                return
-        self.finish_pending()
+                return "⚠️ 늘리기 실패"
+        return done if self.finish_pending() else "⚠️ 제때 끄지 못함"
 
-    def finish_pending(self) -> None:
-        """켜 둔 것을 끈다. 다음 예약 직전까지 포기하지 않는다."""
+    def finish_pending(self) -> bool:
+        """켜 둔 것을 끈다. 다음 예약 직전까지 포기하지 않는다. 제때 껐으면 True."""
         pending = self.store.data.get("pending_off")
         if not pending:
-            return
+            return True
         until = dt.datetime.fromisoformat(pending)
         self.sleep_until(until)
         give_up = min(s.start for s in self.config.occurrences(until) if s.start > until)
@@ -263,7 +271,7 @@ class Controller:
                 self.store.set(pending_off=None)
                 if tries >= 5:
                     self.tell("늦었지만 끄기에 성공했습니다.")
-                return
+                return tries < 5
             except AuthError as err:
                 self.store.set(pending_off=None)
                 self.tell("연장한 난방을 끄지 못했습니다. 앱에서 직접 20℃로 내려 주세요!")
@@ -275,6 +283,25 @@ class Controller:
                 self.tell("연장한 난방을 끄지 못하고 있습니다. 계속 시도하지만 앱에서 확인해 주세요!")
             self._sleep(30 if tries < 10 else 300)
         self.store.set(pending_off=None)
+        return False
+
+    # -- 아침 결과 --
+
+    def record(self, slot: Slot, result: str | None) -> None:
+        night = night_of(slot.start).isoformat()
+        saved = self.store.data.get("results") or {}
+        lines = saved.get("lines", []) if saved.get("night") == night else []
+        self.store.set(results={"night": night, "lines": [*lines, [f"{slot.start:%H:%M}", result]]})
+
+    def summarize(self) -> None:
+        lines = self.store.data["results"]["lines"]
+        mine = [(at, text) for at, text in lines if text]
+        bad = any("⚠️" in text for _, text in mine)
+        out = ["밤사이 결과: " + ("⚠️ 문제가 있었습니다" if bad else "문제 없음")]
+        out += [f"· {at} {text}" for at, text in mine]
+        if left := len(lines) - len(mine):
+            out.append(f"· {'나머지 ' if mine else ''}{left}번은 앱 예약에 맡김")
+        self.tell("\n".join(out))
 
     # -- 반복 --
 
@@ -291,11 +318,16 @@ class Controller:
         self.sleep_until(slot.start + LAG)
         self.store.set(done=slot.start.isoformat())
         try:
-            self.handle(slot)
+            result = self.handle(slot)
         except AuthError:
-            pass  # 이미 알렸다
+            result = "⚠️ 로그인 문제로 앱 예약대로 돎"  # 이미 알렸다
         except NavienError as err:
+            result = "⚠️ 처리 실패, 앱 예약대로 돎"
             self.tell(f"{slot.start:%H:%M} 처리 실패: {err} 앱 예약대로 돕니다.")
+        self.record(slot, result)
+        if night_of(self.next_slot().start) != night_of(slot.start):  # 그 밤의 마지막 예약
+            self.sleep_until(slot.end + dt.timedelta(minutes=5))
+            self.summarize()
 
     def run(self) -> None:
         try:
@@ -350,6 +382,16 @@ def cmd_test() -> None:
             print(f"{before.setting:g}℃ 로 되돌렸습니다.")
 
 
+def load_telegram() -> None:
+    """systemd 밖에서 실행해도 알림 설정을 읽는다."""
+    path = data_dir() / "telegram.env"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"):
+                os.environ.setdefault(key, value.strip())
+
+
 def cmd_forecast(config: Config) -> None:
     night = night_of(dt.datetime.now(KST))
     low = fetch_low(config, night)
@@ -359,8 +401,9 @@ def cmd_forecast(config: Config) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     command = sys.argv[1] if len(sys.argv) == 2 else ""
-    if command not in ("setup", "status", "test", "forecast", "run"):
-        sys.exit("사용법: heating.py setup | status | test | forecast | run")
+    if command not in ("setup", "status", "test", "forecast", "notify", "run"):
+        sys.exit("사용법: heating.py setup | status | test | forecast | notify | run")
+    load_telegram()
     try:
         if command == "setup":
             return cmd_setup()
@@ -369,6 +412,9 @@ def main() -> None:
                 return print(boiler.read())
         if command == "test":
             return cmd_test()
+        if command == "notify":
+            return print("보냈습니다." if notify("알림이 연결됐습니다. 밤에는 계획, 아침에는 결과를 보내 드립니다.")
+                         else "보내지 못했습니다.")
         config = Config(json.loads((data_dir() / "config.json").read_text()))
         if command == "forecast":
             return cmd_forecast(config)
