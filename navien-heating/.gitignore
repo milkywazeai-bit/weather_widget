@@ -1,0 +1,6 @@
+config.json
+account.json
+state.json
+*.tmp
+.venv/
+__pycache__/
