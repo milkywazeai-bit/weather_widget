@@ -138,6 +138,9 @@ class Boiler:
         try:
             self._login()
             self._connect()
+        except (KeyError, IndexError, TypeError, ValueError, OSError) as err:
+            self.__exit__()
+            raise NavienError(f"서버 응답이 예상과 다릅니다: {type(err).__name__}") from err
         except BaseException:
             self.__exit__()
             raise

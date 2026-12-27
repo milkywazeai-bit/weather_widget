@@ -194,6 +194,27 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(house.opens, 1)
         self.assertEqual(sum("로그인 실패" in t for t in self.told), 1)
 
+    def test_app_schedule_not_running_is_reported(self):
+        """서버 명령 뒤 앱 예약이 멈추는 일이 생기면 '문제 없음'이라고 하면 안 된다."""
+        house, c = self.make(-1, at="2027-01-10T02:00")
+        house._put = lambda at, value: None
+        c.step()
+        self.assertIn("⚠️ 앱 예약이 켜지지 않음", self.told[-1])
+
+    def test_manual_change_is_reported_and_leaves_nothing_pending(self):
+        house, c = self.make(-7)
+        real = house.set_inside
+
+        def lost_then_manual(value):
+            real(value)
+            house.setting = 24.0
+            raise NavienError("답이 없음")
+
+        house.set_inside = lost_then_manual
+        c.step()
+        self.assertIsNone(c.store.data["pending_off"])
+        self.assertIn("직접 조작", c.store.data["results"]["lines"][0][1])
+
     def test_no_forecast_leaves_app_alone(self):
         house, c = self.make(-1)
 
@@ -259,6 +280,12 @@ class PureTest(unittest.TestCase):
         message = {"payload": {"response": {"status": {"operationMode": 5, "insideTemperatureSetting": 80}}}}
         b._on_message("1/smarttok/A1B2C3D4E5F60020", json.dumps(message).encode())
         self.assertEqual(b._state(), State(5, 40.0))
+
+    def test_unexpected_server_answer_is_retryable(self):
+        b = Boiler("", "")
+        b._login = lambda: {}["authInfo"]
+        with self.assertRaises(NavienError):
+            b.__enter__()
 
 
 if __name__ == "__main__":

@@ -212,13 +212,14 @@ class Controller:
                     state = boiler.read()
                     if not state.inside or state.setting not in (self.config.on, self.config.off):
                         LOG.info("직접 조작한 상태라 건드리지 않습니다: %s", state)
-                        return
+                        self.store.set(pending_off=None)
+                        return "직접 조작한 상태라 그대로 둠"
                     if state.setting == self.config.on:
                         boiler.set_inside(self.config.off)
                         LOG.info("%s 가동을 일찍 껐습니다.", f"{slot.start:%H:%M}")
                         return done
                     if self.now() > slot.start + APP_GRACE:
-                        return "앱 예약이 켜지지 않음"
+                        return "쉼" if at < slot.start + APP_GRACE else "⚠️ 앱 예약이 켜지지 않음"
             except NavienError as err:
                 self._failed(err)
             self._sleep(30)
@@ -234,7 +235,8 @@ class Controller:
                     state = boiler.read()
                     if not state.inside or state.setting not in (self.config.on, self.config.off):
                         LOG.info("직접 조작한 상태라 건드리지 않습니다: %s", state)
-                        return
+                        self.store.set(pending_off=None)
+                        return "직접 조작한 상태라 그대로 둠"
                     if state.setting == self.config.off:
                         # 켜기 전에 적는다. 도중에 죽어도 다시 켜질 때 끄기부터 한다.
                         self.store.set(pending_off=until.isoformat())
