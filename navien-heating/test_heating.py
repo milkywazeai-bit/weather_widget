@@ -67,7 +67,7 @@ class House:
 
 class ControllerTest(unittest.TestCase):
     def make(self, low, at="2027-01-10T00:00", app_lag=0, slots=None):
-        config = Config({"latitude": 0, "longitude": 0, "mild_from": "03:00",
+        config = Config({"latitude": 0, "longitude": 0,
                          "slots": slots or [{"start": "00:10", "end": "00:20"},
                                             {"start": "03:00", "end": "03:20"},
                                             {"start": "20:00", "end": "20:40", "preheat": True}]})
@@ -154,18 +154,12 @@ class ControllerTest(unittest.TestCase):
             c.step()
             self.assertEqual(bool(house.opens), opens)
 
-    def test_mild_night_rests_between_preheat_and_resume(self):
-        slots = [{"start": "20:00", "end": "20:40", "preheat": True}, {"start": "23:00", "end": "23:10"},
-                 {"start": "00:10", "end": "00:20"}, {"start": "03:00", "end": "03:10"},
-                 {"start": "04:00", "end": "04:20"}]
-        for low in (0, 4.9):
-            house, c = self.make(low, at="2027-01-10T19:00", slots=slots)
-            for _ in range(5):
-                c.step()
-            on = [at for at, v in house.log if v == 40]
-            off = [at for at, v in house.log if v == 20]
-            self.assertEqual(on, ["20:00", "23:00", "00:10", "03:00", "03:10", "04:00"])
-            self.assertEqual(off, ["20:40", "23:00", "00:10", "03:10", "03:15", "04:15"])
+    def test_above_zero_rests_after_preheat_at_any_hour(self):
+        house, c = self.make(lambda n: 3 if n != 6 else -1, at="2027-01-10T19:00")  # 새벽 3시만 영하
+        for _ in range(3):
+            c.step()
+        self.assertEqual(house.log, [("20:00", 40), ("20:40", 20), ("00:10", 40), ("00:10", 20),
+                                     ("03:00", 40), ("03:15", 20)])
 
     def test_manual_setting_is_respected(self):
         for low in (6, -7):
@@ -286,7 +280,7 @@ class ControllerTest(unittest.TestCase):
 
 class PureTest(unittest.TestCase):
     def test_bands(self):
-        for low, minutes in ((5, 0), (4.9, 15), (0, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
+        for low, minutes in ((5, 0), (0.1, 0), (0, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
             self.assertEqual(run_minutes(low), minutes, low)
 
     def test_night(self):

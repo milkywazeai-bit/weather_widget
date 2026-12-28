@@ -38,8 +38,6 @@ class Config:
     def __init__(self, raw: dict) -> None:
         self.lat, self.lon = float(raw["latitude"]), float(raw["longitude"])
         self.on, self.off = float(raw.get("on_celsius", 40)), float(raw.get("off_celsius", 20))
-        # 0~5℃ 면 이 시각 전에는 쉰다
-        self.mild_from = dt.time.fromisoformat(raw["mild_from"])
         self.slots = []
         for item in raw["slots"]:
             start, end = dt.time.fromisoformat(item["start"]), dt.time.fromisoformat(item["end"])
@@ -58,7 +56,7 @@ class Config:
 
 def run_minutes(temp: float) -> int:
     """그 시각 예상 기온 → 1회 가동 시간(분). 경계값은 덜 추운 쪽에 든다."""
-    if temp >= 5:
+    if temp > 0:
         return 0
     if temp >= -5:
         return 15
@@ -128,13 +126,11 @@ def fetch_forecast(config: Config, night: dt.date) -> Forecast:
         raise NavienError(f"날씨 예보를 받지 못했습니다: {type(err).__name__}") from err
 
 
-def plan(slot: Slot, forecast: Forecast, config: Config) -> int:
+def plan(slot: Slot, forecast: Forecast) -> int:
     """이 예약을 몇 분 돌릴지. 0 이면 쉰다."""
     if slot.preheat:  # 집을 처음 데우는 예약은 밤 최저기온으로 정하고, 길이는 앱에 적힌 그대로 둔다
         return 0 if forecast.low >= 5 else int((slot.end - slot.start).total_seconds() // 60)
-    temp = forecast.at(slot.start)
-    resume = dt.datetime.combine(night_of(slot.start) + dt.timedelta(days=1), config.mild_from, KST)
-    return 0 if temp >= 0 and slot.start < resume else run_minutes(temp)
+    return run_minutes(forecast.at(slot.start))
 
 
 def describe(forecast: Forecast, config: Config, after: dt.datetime) -> str:
@@ -143,7 +139,7 @@ def describe(forecast: Forecast, config: Config, after: dt.datetime) -> str:
            " · ".join(f"{name} {low:g}" for name, low in forecast.lows.items()) + ")"]
     for slot in sorted(config.occurrences(after), key=lambda s: s.start):
         if slot.start >= after and night_of(slot.start) == night_of(after):
-            minutes = plan(slot, forecast, config)
+            minutes = plan(slot, forecast)
             temp = "예열" if slot.preheat else f"{forecast.at(slot.start):g}℃"
             out.append(f"· {slot.start:%H:%M} {temp} → " + (f"{minutes}분" if minutes else "쉼"))
     return "\n".join([*out, "예약마다 예보를 새로 받아 바뀔 수 있습니다."])
@@ -228,7 +224,7 @@ class Controller:
     def handle(self, slot: Slot) -> str:
         """이 예약을 처리하고 한 일을 한 줄로 돌려준다."""
         forecast = self.forecast_for(slot)
-        minutes = plan(slot, forecast, self.config)
+        minutes = plan(slot, forecast)
         until = slot.start + dt.timedelta(minutes=minutes)
         label = "예열 " if slot.preheat else f"{forecast.at(slot.start):g}℃ "
         if minutes == 0:
