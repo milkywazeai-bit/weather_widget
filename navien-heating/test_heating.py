@@ -4,8 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from heating import KST, Config, Controller, Store, night_low, night_of, run_minutes
+from heating import KST, MODELS, Config, Controller, Forecast, Store, night_of, parse_forecast, run_minutes
 from navien import AuthError, Boiler, NavienError, State, build_request, parse_login, signed_path
+
+def forecast(night, temp):
+    """`temp` 가 숫자면 밤새 같은 기온, 함수면 21시부터 흐른 시간 → 기온."""
+    first = dt.datetime.combine(night, dt.time(21))
+    get = temp if callable(temp) else lambda _: temp
+    return Forecast({f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}": get(n) for n in range(13)}, {"한국": get(12)})
+
 
 DEVICE = {"deviceId": "A1B2C3D4E5F60020", "modelCode": "20", "serviceCode": 100,
           "deviceSeq": 1, "mqttTopicKey": "key"}
@@ -72,33 +79,46 @@ class ControllerTest(unittest.TestCase):
         return house, self.controller(house, low)
 
     def controller(self, house, low):
-        return Controller(house.config, Store(self.path), lambda: house, lambda *_: low,
+        return Controller(house.config, Store(self.path), lambda: house, lambda _c, night: forecast(night, low),
                           self.told.append, house.now, house.sleep)
 
-    def test_mild_leaves_app_alone(self):
-        house, c = self.make(-1)
-        c.step()
-        self.assertEqual(house.opens, 0)
+    def test_cold_extends(self):
+        for temp, off in ((-1, "00:25"), (-7, "00:30"), (-12, "00:35")):
+            house, c = self.make(temp)
+            c.step()
+            self.assertEqual(house.log, [("00:10", 40), ("00:20", 20), ("00:20", 40), (off, 20)])
 
-    def test_cold_extends_to_15(self):
-        house, c = self.make(-7)
+    def test_each_slot_follows_its_own_hour_and_latest_forecast(self):
+        slots = [{"start": f"0{h}:00", "end": f"0{h}:10"} for h in (0, 3, 5, 6)]
+        house, c = self.make(lambda n: -n, at="2027-01-10T23:50", slots=slots)  # 0시 -3, 3시 -6, 5시 -8, 6시 -9
         c.step()
-        self.assertEqual(house.log, [("00:10", 40), ("00:20", 20), ("00:20", 40), ("00:25", 20)])
+        c.step()
+        c._get_forecast = lambda _c, night: forecast(night, -15)  # 새벽에 예보가 바뀜
+        c.step()
 
-    def test_bitter_extends_to_20_even_if_app_off_is_late(self):
+        def down(*_):
+            raise NavienError("예보 없음")
+
+        c._get_forecast = down  # 못 받으면 마지막 예보
+        c.step()
+        lines = [text for _, text in c.store.data["results"]["lines"]]
+        self.assertEqual(lines, ["-3℃ 15분", "-6℃ 20분", "-15℃ 25분", "-15℃ 25분"])
+        self.assertEqual([at for at, v in house.log if v == 20][1::2], ["00:15", "03:20", "05:25", "06:25"])
+
+    def test_bitter_extends_even_if_app_off_is_late(self):
         house, c = self.make(-12, app_lag=50)
         c.step()
-        self.assertEqual(house.log[-1], ("00:30", 20))
+        self.assertEqual(house.log[-1], ("00:35", 20))
         self.assertEqual(house.setting, 20)
 
     def test_longer_app_slot_is_shortened(self):
-        for low, off in ((0, "03:10"), (-7, "03:15")):
+        for low in (0, -1):
             house, c = self.make(low, at="2027-01-10T02:00")
             c.step()
-            self.assertEqual(house.log, [("03:00", 40), (off, 20)])
+            self.assertEqual(house.log, [("03:00", 40), ("03:15", 20)])
 
-    def test_longer_app_slot_kept_when_bitter(self):
-        house, c = self.make(-12, at="2027-01-10T02:00")
+    def test_app_slot_of_same_length_is_left_alone(self):
+        house, c = self.make(-7, at="2027-01-10T02:00")
         c.step()
         self.assertEqual(house.opens, 0)
 
@@ -108,6 +128,18 @@ class ControllerTest(unittest.TestCase):
         c.step()
         self.assertEqual(house.log[-1], ("03:20", 20))
         self.assertTrue(any("일찍 끄지 못했습니다" in t for t in self.told))
+
+    def test_late_answer_to_early_off_counts_as_done(self):
+        house, c = self.make(-1, at="2027-01-10T02:00")
+        real = house.set_inside
+
+        def lost_answer(value):
+            real(value)
+            raise NavienError("답이 없음")
+
+        house.set_inside = lost_answer
+        c.step()
+        self.assertEqual(c.store.data["results"]["lines"][0][1], "-1℃ 15분")
 
     def test_warm_suppresses(self):
         for lag in (0, 60):
@@ -132,8 +164,8 @@ class ControllerTest(unittest.TestCase):
                 c.step()
             on = [at for at, v in house.log if v == 40]
             off = [at for at, v in house.log if v == 20]
-            self.assertEqual(on, ["20:00", "23:00", "00:10", "03:00", "04:00"])
-            self.assertEqual(off, ["20:40", "23:00", "00:10", "03:10", "04:10"])
+            self.assertEqual(on, ["20:00", "23:00", "00:10", "03:00", "03:10", "04:00"])
+            self.assertEqual(off, ["20:40", "23:00", "00:10", "03:10", "03:15", "04:15"])
 
     def test_manual_setting_is_respected(self):
         for low in (6, -7):
@@ -169,13 +201,13 @@ class ControllerTest(unittest.TestCase):
 
         house.set_inside = lost_answer
         c.step()
-        self.assertEqual(house.log[-1], ("00:25", 20))
+        self.assertEqual(house.log[-1], ("00:30", 20))
 
     def test_crash_while_extended_turns_off_after_restart(self):
         house, c = self.make(-7)
 
         def crash(op, t):
-            if op == "open" and t.strftime("%H:%M") == "00:25":
+            if op == "open" and t.strftime("%H:%M") == "00:30":
                 raise KeyboardInterrupt
 
         house.fail = crash
@@ -221,7 +253,7 @@ class ControllerTest(unittest.TestCase):
         def broken(*_):
             raise NavienError("예보 없음")
 
-        c._get_low = broken
+        c._get_forecast = broken
         c.step()
         self.assertEqual(house.opens, 0)
         self.assertEqual(len(self.told), 1)
@@ -232,12 +264,14 @@ class ControllerTest(unittest.TestCase):
             c.step()
         self.assertEqual(c.store.data["done"][:16], "2027-01-11T03:00")
         self.assertEqual(len(self.told), 2)  # 밤 계획 + 아침 결과
-        self.assertIn("예열 뒤 1회 10분", self.told[0])
-        self.assertEqual(self.told[1], "밤사이 결과: 문제 없음\n· 03:00 10분으로 줄임\n· 나머지 2번은 앱 예약에 맡김")
+        self.assertEqual(self.told[0].splitlines()[:4], ["오늘 밤 예상 최저 -1℃ (한국 -1)", "· 20:00 예열 → 40분",
+                                                         "· 00:10 -1℃ → 15분", "· 03:00 -1℃ → 15분"])
+        self.assertEqual(self.told[1].splitlines(), ["밤사이 결과: 문제 없음", "· 20:00 예열 40분 (앱 예약)",
+                                                     "· 00:10 -1℃ 15분", "· 03:00 -1℃ 15분"])
         self.assertGreaterEqual(house.time.strftime("%H:%M"), "03:25")
 
     def test_summary_flags_trouble_and_starts_fresh_each_night(self):
-        house, c = self.make(-7, at="2027-01-10T19:00")
+        house, c = self.make(-1, at="2027-01-10T19:00")
         house.fail = lambda op, t: NavienError("x") if t.day == 11 else None
         for _ in range(3):
             c.step()
@@ -246,26 +280,37 @@ class ControllerTest(unittest.TestCase):
         house.fail = lambda op, t: None
         for _ in range(3):
             c.step()
-        self.assertEqual(self.told[-1].splitlines(), ["밤사이 결과: 문제 없음", "· 00:10 15분으로 늘림",
-                                                      "· 03:00 15분으로 줄임", "· 나머지 1번은 앱 예약에 맡김"])
+        self.assertEqual(self.told[-1].splitlines(), ["밤사이 결과: 문제 없음", "· 20:00 예열 40분 (앱 예약)",
+                                                      "· 00:10 -1℃ 15분", "· 03:00 -1℃ 15분"])
 
 
 class PureTest(unittest.TestCase):
     def test_bands(self):
-        for low, minutes in ((5, 0), (4.9, 10), (0, 10), (-5, 10), (-5.1, 15), (-10, 15), (-10.1, 20)):
+        for low, minutes in ((5, 0), (4.9, 15), (0, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
             self.assertEqual(run_minutes(low), minutes, low)
 
     def test_night(self):
         self.assertEqual(night_of(dt.datetime(2027, 1, 10, 21, 30)), night_of(dt.datetime(2027, 1, 11, 7, 10)))
+
+    def test_forecast_is_median_of_models(self):
         start = dt.datetime(2027, 1, 10)
         times = [(start + dt.timedelta(hours=h)).isoformat(timespec="minutes") for h in range(48)]
-        temps = [0.0] * 48
-        temps[5], temps[30], temps[40] = -20.0, -6.5, -15.0  # 전날 새벽 · 그 밤 · 다음 날 낮
-        payload = {"hourly": {"time": times, "temperature_2m": temps}}
-        self.assertEqual(night_low(payload, start.date()), -6.5)
-        payload["hourly"]["temperature_2m"] = [None] * 48
+        hourly = {"time": times}
+        for model, temp in zip(MODELS, (-9.0, -4.0, -3.0, -5.0)):
+            hourly[f"temperature_2m_{model}"] = [-30.0] * 21 + [temp] * 13 + [-30.0] * 14  # 그 밤 밖은 안 본다
+        hourly["temperature_2m_kma_seamless"][25] = -11.0
+        f = parse_forecast({"hourly": hourly}, start.date())
+        self.assertEqual((f.low, f.lows["한국"], len(f.temps)), (-4.5, -11.0, 13))
+        hourly["temperature_2m_gfs_seamless"][30] = None  # 빠진 값이 있는 기관은 뺀다
+        f = parse_forecast({"hourly": hourly}, start.date())
+        self.assertEqual((f.low, list(f.lows)), (-5.0, ["한국", "유럽", "영국"]))
         with self.assertRaises(ValueError):
-            night_low(payload, start.date())
+            parse_forecast({"hourly": {"time": times}}, start.date())
+
+    def test_between_hours(self):
+        f = forecast(dt.date(2027, 1, 10), lambda n: -n)
+        self.assertEqual(f.at(dt.datetime(2027, 1, 11, 0, 0, tzinfo=KST)), -3)
+        self.assertEqual(f.at(dt.datetime(2027, 1, 11, 0, 30, tzinfo=KST)), -3.5)
 
     def test_protocol(self):
         body = build_request(DEVICE, "cid", ("control", "res", 33554437), 1, "inside-heat", [80.0])

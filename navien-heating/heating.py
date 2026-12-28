@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""예상 최저기온에 따라 나비엔 앱의 주간예약 가동 시간을 늘리거나 줄이거나 막는다.
+"""그 시각 예상 기온에 따라 나비엔 앱의 주간예약 가동 시간을 늘리거나 줄이거나 막는다.
 
 앱 예약은 그대로 둔다. 이 프로그램이 멈춰도 보일러는 앱 예약대로 돈다.
 """
@@ -11,9 +11,10 @@ import getpass
 import json
 import logging
 import os
+import statistics
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -23,6 +24,7 @@ KST = ZoneInfo("Asia/Seoul")
 LOG = logging.getLogger("heating")
 LAG = dt.timedelta(seconds=20)       # 앱 예약이 먼저 실행되도록 기다리는 시간
 APP_GRACE = dt.timedelta(minutes=3)  # 앱 예약이 늦게 들어오는 것을 봐주는 시간
+MODELS = {"kma_seamless": "한국", "ecmwf_ifs025": "유럽", "gfs_seamless": "미국", "ukmo_seamless": "영국"}
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,7 @@ class Config:
     def __init__(self, raw: dict) -> None:
         self.lat, self.lon = float(raw["latitude"]), float(raw["longitude"])
         self.on, self.off = float(raw.get("on_celsius", 40)), float(raw.get("off_celsius", 20))
-        # 0~5℃ 인 밤에는 예열 뒤 이 시각까지 쉰다
+        # 0~5℃ 면 이 시각 전에는 쉰다
         self.mild_from = dt.time.fromisoformat(raw["mild_from"])
         self.slots = []
         for item in raw["slots"]:
@@ -54,24 +56,15 @@ class Config:
         ]
 
 
-def run_minutes(low: float) -> int:
-    """예상 최저기온 → 1회 가동 시간(분). 경계값은 덜 추운 쪽에 든다."""
-    if low >= 5:
+def run_minutes(temp: float) -> int:
+    """그 시각 예상 기온 → 1회 가동 시간(분). 경계값은 덜 추운 쪽에 든다."""
+    if temp >= 5:
         return 0
-    if low >= -5:
-        return 10
-    if low >= -10:
+    if temp >= -5:
         return 15
-    return 20
-
-
-def describe(low: float, config: Config) -> str:
-    minutes = run_minutes(low)
-    if minutes == 0:
-        return "가동 안 함"
-    if low >= 0:
-        return f"예열 뒤 쉬고 {config.mild_from:%H:%M}부터 1회 {minutes}분"
-    return f"예열 뒤 1회 {minutes}분"
+    if temp >= -10:
+        return 20
+    return 25
 
 
 def night_of(when: dt.datetime) -> dt.date:
@@ -79,42 +72,81 @@ def night_of(when: dt.datetime) -> dt.date:
     return (when - dt.timedelta(hours=12)).date()
 
 
-def night_low(payload: dict, night: dt.date) -> float:
-    """그날 21시부터 다음 날 09시까지의 최저기온."""
+@dataclass(frozen=True)
+class Forecast:
+    temps: dict[str, float]  # "2027-01-10T21:00" → 여러 기관의 중간값
+    lows: dict[str, float]   # 기관 → 그 밤의 최저
+
+    @property
+    def low(self) -> float:
+        return min(self.temps.values())
+
+    def at(self, when: dt.datetime) -> float:
+        """정시 사이는 직선으로 잇는다."""
+        hour = when.replace(minute=0, second=0, microsecond=0, tzinfo=None)
+        first = self.temps[f"{hour:%Y-%m-%dT%H:%M}"]
+        if not when.minute:
+            return first
+        second = self.temps[f"{hour + dt.timedelta(hours=1):%Y-%m-%dT%H:%M}"]
+        return round(first + (second - first) * when.minute / 60, 1)
+
+
+def parse_forecast(payload: dict, night: dt.date) -> Forecast:
+    """그날 21시부터 다음 날 09시까지. 13시간이 다 있는 기관만 쓴다."""
     first = dt.datetime.combine(night, dt.time(21))
-    last = first + dt.timedelta(hours=12)
+    hours = [f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}" for n in range(13)]
     hourly = payload["hourly"]
-    values = [
-        t for at, t in zip(hourly["time"], hourly["temperature_2m"])
-        if t is not None and first <= dt.datetime.fromisoformat(at) <= last
-    ]
-    if len(values) < 10:
-        raise ValueError("그 밤의 예보가 부족합니다.")
-    return min(values)
+    found = {}
+    for model, name in MODELS.items():
+        table = dict(zip(hourly["time"], hourly.get(f"temperature_2m_{model}") or []))
+        values = [table.get(hour) for hour in hours]
+        if None not in values:
+            found[name] = values
+    if not found:
+        raise ValueError("그 밤의 예보가 없습니다.")
+    temps = {hour: round(statistics.median(v[i] for v in found.values()), 1) for i, hour in enumerate(hours)}
+    return Forecast(temps, {name: min(values) for name, values in found.items()})
 
 
-def fetch_low(config: Config, night: dt.date) -> float:
-    """기상청 모델을 먼저 쓰고, 안 되면 Open-Meteo 기본 모델로 받는다."""
+def fetch_forecast(config: Config, night: dt.date) -> Forecast:
     import requests
 
-    error: Exception | None = None
-    for model in ("kma_seamless", "best_match"):
-        try:
-            resp = requests.get(
-                "https://api.open-meteo.com/v1/forecast",
-                params={
-                    "latitude": config.lat, "longitude": config.lon,
-                    "hourly": "temperature_2m", "models": model, "timezone": "Asia/Seoul",
-                    "start_date": night.isoformat(),
-                    "end_date": (night + dt.timedelta(days=1)).isoformat(),
-                },
-                timeout=30,
-            )
-            resp.raise_for_status()
-            return night_low(resp.json(), night)
-        except (requests.RequestException, ValueError, KeyError, TypeError) as err:
-            error = err
-    raise NavienError(f"날씨 예보를 받지 못했습니다: {type(error).__name__}")
+    try:
+        resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": config.lat, "longitude": config.lon, "hourly": "temperature_2m",
+                "models": ",".join(MODELS), "timezone": "Asia/Seoul",
+                "start_date": night.isoformat(),
+                "end_date": (night + dt.timedelta(days=1)).isoformat(),
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return parse_forecast(resp.json(), night)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as err:
+        raise NavienError(f"날씨 예보를 받지 못했습니다: {type(err).__name__}") from err
+
+
+def plan(slot: Slot, forecast: Forecast, config: Config) -> int:
+    """이 예약을 몇 분 돌릴지. 0 이면 쉰다."""
+    if slot.preheat:  # 집을 처음 데우는 예약은 밤 최저기온으로 정하고, 길이는 앱에 적힌 그대로 둔다
+        return 0 if forecast.low >= 5 else int((slot.end - slot.start).total_seconds() // 60)
+    temp = forecast.at(slot.start)
+    resume = dt.datetime.combine(night_of(slot.start) + dt.timedelta(days=1), config.mild_from, KST)
+    return 0 if temp >= 0 and slot.start < resume else run_minutes(temp)
+
+
+def describe(forecast: Forecast, config: Config, after: dt.datetime) -> str:
+    """`after` 부터 그 밤이 끝날 때까지의 계획."""
+    out = [f"오늘 밤 예상 최저 {forecast.low:g}℃ (" +
+           " · ".join(f"{name} {low:g}" for name, low in forecast.lows.items()) + ")"]
+    for slot in sorted(config.occurrences(after), key=lambda s: s.start):
+        if slot.start >= after and night_of(slot.start) == night_of(after):
+            minutes = plan(slot, forecast, config)
+            temp = "예열" if slot.preheat else f"{forecast.at(slot.start):g}℃"
+            out.append(f"· {slot.start:%H:%M} {temp} → " + (f"{minutes}분" if minutes else "쉼"))
+    return "\n".join([*out, "예약마다 예보를 새로 받아 바뀔 수 있습니다."])
 
 
 class Store:
@@ -148,10 +180,10 @@ def notify(text: str) -> bool:
 
 
 class Controller:
-    def __init__(self, config, store, open_boiler, get_low=fetch_low, tell=notify,
+    def __init__(self, config, store, open_boiler, get_forecast=fetch_forecast, tell=notify,
                  now=lambda: dt.datetime.now(KST), sleep=time.sleep) -> None:
         self.config, self.store, self._open = config, store, open_boiler
-        self._get_low, self.tell, self.now, self._sleep = get_low, tell, now, sleep
+        self._get_forecast, self.tell, self.now, self._sleep = get_forecast, tell, now, sleep
 
     def sleep_until(self, when: dt.datetime) -> None:
         while (left := (when - self.now()).total_seconds()) > 0:
@@ -172,40 +204,45 @@ class Controller:
 
     # -- 예보 --
 
-    def low_for(self, slot: Slot) -> float:
+    def forecast_for(self, slot: Slot) -> Forecast:
+        """예약마다 새로 받는다. 못 받으면 그 밤에 마지막으로 받은 것을 쓴다."""
         night = night_of(slot.start)
-        if self.store.data.get("night") != night.isoformat():
-            low = self._get_low(self.config, night)
-            self.store.set(night=night.isoformat(), low=low)
-            text = f"오늘 밤 예상 최저 {low:g}℃ → {describe(low, self.config)}"
+        known = self.store.data.get("night") == night.isoformat()
+        try:
+            forecast = self._get_forecast(self.config, night)
+        except NavienError as err:
+            if not known:
+                raise
+            LOG.warning("%s 앞서 받은 예보를 씁니다.", err)
+            return Forecast(**self.store.data["forecast"])
+        self.store.set(night=night.isoformat(), forecast=asdict(forecast))
+        if not known:
+            text = describe(forecast, self.config, slot.start)
             if self.store.data.get("auth_blocked"):
                 text += "\n⚠️ 로그인 문제로 자동 제어가 멈춰 있어 앱 예약대로만 돕니다."
             self.tell(text)
-        return self.store.data["low"]
+        return forecast
 
     # -- 예약 한 칸 --
 
-    def handle(self, slot: Slot) -> str | None:
-        """한 일을 한 줄로 돌려준다. 앱 예약에 맡겼으면 None."""
-        low = self.low_for(slot)
-        minutes = run_minutes(low)
-        resume = dt.datetime.combine(night_of(slot.start) + dt.timedelta(days=1), self.config.mild_from, KST)
-        if low >= 0 and not slot.preheat and slot.start < resume:
-            minutes = 0
+    def handle(self, slot: Slot) -> str:
+        """이 예약을 처리하고 한 일을 한 줄로 돌려준다."""
+        forecast = self.forecast_for(slot)
+        minutes = plan(slot, forecast, self.config)
         until = slot.start + dt.timedelta(minutes=minutes)
+        label = "예열 " if slot.preheat else f"{forecast.at(slot.start):g}℃ "
         if minutes == 0:
-            return self.turn_off_early(slot, slot.start + LAG, "쉼")
-        elif slot.preheat:
-            return None  # 집을 처음 데우는 예약은 앱에 적힌 길이 그대로 둔다
-        elif until < slot.end:
-            return self.turn_off_early(slot, until, f"{minutes}분으로 줄임")
-        elif until > slot.end:
-            return self.extend(slot, until, f"{minutes}분으로 늘림")
-        return None
+            return label + self.turn_off_early(slot, slot.start + LAG, "쉼")
+        if until < slot.end:
+            return label + self.turn_off_early(slot, until, f"{minutes}분")
+        if until > slot.end:
+            return label + self.extend(slot, until, f"{minutes}분")
+        return label + f"{minutes}분 (앱 예약)"
 
     def turn_off_early(self, slot: Slot, at: dt.datetime, done: str) -> str:
         """앱의 끄기 예약보다 먼저 `at` 에 끈다. 따뜻한 날은 켜지자마자 끈다."""
         self.sleep_until(at)
+        seen_on = False
         while self.now() < slot.end:
             try:
                 with self.session() as boiler:
@@ -214,10 +251,15 @@ class Controller:
                         LOG.info("직접 조작한 상태라 건드리지 않습니다: %s", state)
                         self.store.set(pending_off=None)
                         return "직접 조작한 상태라 그대로 둠"
+                    if self.now() >= slot.end:
+                        break  # 앱이 스스로 껐을 시각이라 우리가 껐는지 가릴 수 없다
                     if state.setting == self.config.on:
+                        seen_on = True
                         boiler.set_inside(self.config.off)
                         LOG.info("%s 가동을 일찍 껐습니다.", f"{slot.start:%H:%M}")
                         return done
+                    if seen_on:
+                        return done  # 앞서 보낸 명령이 답만 늦었다
                     if self.now() > slot.start + APP_GRACE:
                         return "쉼" if at < slot.start + APP_GRACE else "⚠️ 앱 예약이 켜지지 않음"
             except NavienError as err:
@@ -289,7 +331,7 @@ class Controller:
 
     # -- 아침 결과 --
 
-    def record(self, slot: Slot, result: str | None) -> None:
+    def record(self, slot: Slot, result: str) -> None:
         night = night_of(slot.start).isoformat()
         saved = self.store.data.get("results") or {}
         lines = saved.get("lines", []) if saved.get("night") == night else []
@@ -297,12 +339,9 @@ class Controller:
 
     def summarize(self) -> None:
         lines = self.store.data["results"]["lines"]
-        mine = [(at, text) for at, text in lines if text]
-        bad = any("⚠️" in text for _, text in mine)
+        bad = any("⚠️" in text for _, text in lines)
         out = ["밤사이 결과: " + ("⚠️ 문제가 있었습니다" if bad else "문제 없음")]
-        out += [f"· {at} {text}" for at, text in mine]
-        if left := len(lines) - len(mine):
-            out.append(f"· {'나머지 ' if mine else ''}{left}번은 앱 예약에 맡김")
+        out += [f"· {at} {text}" for at, text in lines]
         self.tell("\n".join(out))
 
     # -- 반복 --
@@ -395,9 +434,9 @@ def load_telegram() -> None:
 
 
 def cmd_forecast(config: Config) -> None:
-    night = night_of(dt.datetime.now(KST))
-    low = fetch_low(config, night)
-    print(f"{night} 밤 예상 최저 {low:g}℃ → {describe(low, config)}")
+    now = dt.datetime.now(KST)
+    print(describe(fetch_forecast(config, night_of(now)), config,
+                   dt.datetime.combine(night_of(now), dt.time(12), KST)))
 
 
 def main() -> None:
