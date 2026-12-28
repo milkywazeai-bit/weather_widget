@@ -532,8 +532,13 @@ def cmd_kma(config: Config) -> None:
     try:
         forecast = fetch_kma(config, night, key, now)
     except NavienError as err:
-        sys.exit(f"저장했습니다. 그런데 {err}\n새 인증키는 조금 뒤에 되기도 합니다. 그동안은 예비 예보로 돕니다.")
-    print("저장했고 잘 받아집니다.\n" + describe(forecast, config, max(now, dt.datetime.combine(night, dt.time(12), KST))))
+        text = f"인증키를 저장했습니다. 그런데 {err}\n새 인증키는 조금 뒤에 되기도 합니다. 그동안은 예비 예보로 돕니다."
+    else:
+        text = "인증키를 저장했고 예보가 잘 받아집니다.\n" + describe(
+            forecast, config, max(now, dt.datetime.combine(night, dt.time(12), KST)))
+    print(text)
+    if not sys.stdin.isatty():  # 터미널이 아니라 다른 프로그램이 넣어 준 것이면 알림으로 답한다
+        notify(text)
 
 
 def main() -> None:
