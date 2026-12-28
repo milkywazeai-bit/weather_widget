@@ -56,7 +56,7 @@ class Config:
 
 def run_minutes(temp: float) -> int:
     """그 시각 예상 기온 → 1회 가동 시간(분). 경계값은 덜 추운 쪽에 든다."""
-    if temp > 0:
+    if temp >= 0:
         return 0
     if temp >= -5:
         return 15

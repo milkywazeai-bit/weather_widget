@@ -112,7 +112,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(house.setting, 20)
 
     def test_longer_app_slot_is_shortened(self):
-        for low in (0, -1):
+        for low in (-0.1, -5):
             house, c = self.make(low, at="2027-01-10T02:00")
             c.step()
             self.assertEqual(house.log, [("03:00", 40), ("03:15", 20)])
@@ -123,7 +123,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(house.opens, 0)
 
     def test_failed_shortening_falls_back_to_app(self):
-        house, c = self.make(0, at="2027-01-10T02:00")
+        house, c = self.make(-1, at="2027-01-10T02:00")
         house.fail = lambda op, t: NavienError("x") if op == "set20" else None
         c.step()
         self.assertEqual(house.log[-1], ("03:20", 20))
@@ -280,7 +280,7 @@ class ControllerTest(unittest.TestCase):
 
 class PureTest(unittest.TestCase):
     def test_bands(self):
-        for low, minutes in ((5, 0), (0.1, 0), (0, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
+        for low, minutes in ((5, 0), (0, 0), (-0.1, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
             self.assertEqual(run_minutes(low), minutes, low)
 
     def test_night(self):
