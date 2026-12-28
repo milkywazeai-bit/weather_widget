@@ -203,7 +203,7 @@ class Controller:
     def forecast_for(self, slot: Slot) -> Forecast:
         """예약마다 새로 받는다. 못 받으면 그 밤에 마지막으로 받은 것을 쓴다."""
         night = night_of(slot.start)
-        known = self.store.data.get("night") == night.isoformat()
+        known = self.store.data.get("night") == night.isoformat() and "forecast" in self.store.data
         try:
             forecast = self._get_forecast(self.config, night)
         except NavienError as err:
@@ -334,7 +334,8 @@ class Controller:
         self.store.set(results={"night": night, "lines": [*lines, [f"{slot.start:%H:%M}", result]]})
 
     def summarize(self) -> None:
-        lines = self.store.data["results"]["lines"]
+        # 예전 버전은 앱에 맡긴 예약을 null 로 적었다
+        lines = [(at, text or "앱 예약에 맡김") for at, text in self.store.data["results"]["lines"]]
         bad = any("⚠️" in text for _, text in lines)
         out = ["밤사이 결과: " + ("⚠️ 문제가 있었습니다" if bad else "문제 없음")]
         out += [f"· {at} {text}" for at, text in lines]

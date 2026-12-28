@@ -264,6 +264,22 @@ class ControllerTest(unittest.TestCase):
                                                      "· 00:10 -1℃ 15분", "· 03:00 -1℃ 15분"])
         self.assertGreaterEqual(house.time.strftime("%H:%M"), "03:25")
 
+    def test_upgrade_in_the_middle_of_a_night(self):
+        house, c = self.make(-1, at="2027-01-11T00:05")
+        c.store.set(night="2027-01-10", low=-5.2, done="2027-01-10T20:00:00+09:00",
+                    results={"night": "2027-01-10", "lines": [["20:00", None]]})
+        good = c._get_forecast
+
+        def broken(*_):
+            raise NavienError("예보 없음")
+
+        c._get_forecast = broken
+        c.step()
+        c._get_forecast = good
+        c.step()
+        self.assertEqual(house.log[-1], ("03:15", 20))
+        self.assertIn("· 20:00 앱 예약에 맡김", self.told[-1])
+
     def test_summary_flags_trouble_and_starts_fresh_each_night(self):
         house, c = self.make(-1, at="2027-01-10T19:00")
         house.fail = lambda op, t: NavienError("x") if t.day == 11 else None
