@@ -10,12 +10,14 @@ import datetime as dt
 import getpass
 import json
 import logging
+import math
 import os
 import statistics
 import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 from navien import AuthError, Boiler, NavienError
@@ -24,6 +26,7 @@ KST = ZoneInfo("Asia/Seoul")
 LOG = logging.getLogger("heating")
 LAG = dt.timedelta(seconds=20)       # 앱 예약이 먼저 실행되도록 기다리는 시간
 APP_GRACE = dt.timedelta(minutes=3)  # 앱 예약이 늦게 들어오는 것을 봐주는 시간
+KMA = "기상청 동네예보"
 MODELS = {"kma_seamless": "한국", "ecmwf_ifs025": "유럽", "gfs_seamless": "미국", "ukmo_seamless": "영국"}
 
 
@@ -73,7 +76,7 @@ def night_of(when: dt.datetime) -> dt.date:
 @dataclass(frozen=True)
 class Forecast:
     temps: dict[str, float]  # "2027-01-10T21:00" → 여러 기관의 중간값
-    lows: dict[str, float]   # 기관 → 그 밤의 최저
+    lows: dict[str, float]   # 출처 → 그 밤의 최저
 
     @property
     def low(self) -> float:
@@ -89,24 +92,31 @@ class Forecast:
         return round(first + (second - first) * when.minute / 60, 1)
 
 
-def parse_forecast(payload: dict, night: dt.date) -> Forecast:
-    """그날 21시부터 다음 날 09시까지. 13시간이 다 있는 기관만 쓴다."""
+def night_hours(night: dt.date) -> list[str]:
+    """그날 21시부터 다음 날 09시까지."""
     first = dt.datetime.combine(night, dt.time(21))
-    hours = [f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}" for n in range(13)]
-    hourly = payload["hourly"]
+    return [f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}" for n in range(13)]
+
+
+def parse_models(payload: dict, night: dt.date) -> Forecast:
+    """시각마다 값이 있는 기관들의 중간값."""
+    hourly, hours = payload["hourly"], night_hours(night)
     found = {}
     for model, name in MODELS.items():
         table = dict(zip(hourly["time"], hourly.get(f"temperature_2m_{model}") or []))
-        values = [table.get(hour) for hour in hours]
-        if None not in values:
+        values = {hour: table[hour] for hour in hours if table.get(hour) is not None}
+        if values:
             found[name] = values
-    if not found:
-        raise ValueError("그 밤의 예보가 없습니다.")
-    temps = {hour: round(statistics.median(v[i] for v in found.values()), 1) for i, hour in enumerate(hours)}
-    return Forecast(temps, {name: min(values) for name, values in found.items()})
+    temps = {}
+    for hour in hours:
+        values = [v[hour] for v in found.values() if hour in v]
+        if not values:
+            raise ValueError("그 밤의 예보가 부족합니다.")
+        temps[hour] = round(statistics.median(values), 1)
+    return Forecast(temps, {name: min(values.values()) for name, values in found.items()})
 
 
-def fetch_forecast(config: Config, night: dt.date) -> Forecast:
+def fetch_models(config: Config, night: dt.date) -> Forecast:
     import requests
 
     try:
@@ -121,9 +131,80 @@ def fetch_forecast(config: Config, night: dt.date) -> Forecast:
             timeout=30,
         )
         resp.raise_for_status()
-        return parse_forecast(resp.json(), night)
+        return parse_models(resp.json(), night)
     except (requests.RequestException, ValueError, KeyError, TypeError) as err:
         raise NavienError(f"날씨 예보를 받지 못했습니다: {type(err).__name__}") from err
+
+
+def kma_grid(lat: float, lon: float) -> tuple[int, int]:
+    """위경도 → 기상청 5km 격자 (기상청 활용가이드의 람베르트 정각원추도법)."""
+    rad = math.radians
+    tan = lambda deg: math.tan(math.pi / 4 + rad(deg) / 2)
+    n = math.log(math.cos(rad(30)) / math.cos(rad(60))) / math.log(tan(60) / tan(30))
+    scale = 6371.00877 / 5 * tan(30) ** n * math.cos(rad(30)) / n
+    radius, angle = scale / tan(lat) ** n, rad(lon - 126) * n
+    return (int(radius * math.sin(angle) + 43 + 0.5),
+            int(scale / tan(38) ** n - radius * math.cos(angle) + 136 + 0.5))
+
+
+def kma_bases(now: dt.datetime) -> list[dt.datetime]:
+    """이미 나왔을 최근 발표 둘. 02시부터 3시간마다, 10분쯤 뒤에 올라온다."""
+    last = (now - dt.timedelta(minutes=10)).replace(minute=0, second=0, microsecond=0)
+    last -= dt.timedelta(hours=(last.hour - 2) % 3)
+    return [last, last - dt.timedelta(hours=3)]
+
+
+def parse_kma(payload: dict, night: dt.date, now: dt.datetime) -> Forecast:
+    """발표 뒤의 시각만 들어 있으므로, 지금부터 그 밤이 끝날 때까지 다 있는지 본다."""
+    header = payload["response"]["header"]
+    if header["resultCode"] != "00":
+        raise ValueError(f"기상청 응답 {header['resultCode']}")
+    table = {}
+    for item in payload["response"]["body"]["items"]["item"]:
+        if item["category"] == "TMP":
+            at = dt.datetime.strptime(item["fcstDate"] + item["fcstTime"], "%Y%m%d%H%M")
+            table[f"{at:%Y-%m-%dT%H:%M}"] = float(item["fcstValue"])
+    hours = night_hours(night)
+    temps = {hour: table[hour] for hour in hours if hour in table and -50 < table[hour] < 50}
+    if not temps or any(hour not in temps for hour in hours if hour >= f"{now:%Y-%m-%dT%H:00}"):
+        raise ValueError("그 밤의 예보가 부족합니다.")
+    return Forecast(temps, {KMA: min(temps.values())})
+
+
+def fetch_kma(config: Config, night: dt.date, key: str, now: dt.datetime) -> Forecast:
+    import requests
+
+    nx, ny = kma_grid(config.lat, config.lon)
+    reason = ""
+    for base in kma_bases(now):
+        try:
+            resp = requests.get(
+                "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst",
+                params={
+                    "serviceKey": key, "dataType": "JSON", "numOfRows": 1000, "pageNo": 1,
+                    "base_date": f"{base:%Y%m%d}", "base_time": f"{base:%H%M}", "nx": nx, "ny": ny,
+                },
+                timeout=20,
+            )
+            if resp.status_code != 200:
+                raise ValueError(f"HTTP {resp.status_code}")
+            return parse_kma(resp.json(), night, now)
+        except requests.RequestException as err:
+            reason = type(err).__name__  # 오류 글에는 인증키가 든 주소가 있어 이름만 남긴다
+        except (ValueError, KeyError, TypeError) as err:
+            reason = "인증키가 아직 안 되거나 틀림" if isinstance(err, requests.JSONDecodeError) else str(err)
+    raise NavienError(f"기상청 동네예보를 받지 못했습니다: {reason}")
+
+
+def fetch_forecast(config: Config, night: dt.date) -> Forecast:
+    """기상청 동네예보를 쓰고, 인증키가 없거나 못 받으면 여러 기관의 중간값을 쓴다."""
+    path = data_dir() / "kma.key"
+    if path.exists():
+        try:
+            return fetch_kma(config, night, path.read_text().strip(), dt.datetime.now(KST))
+        except NavienError as err:
+            LOG.warning("%s 예비 예보를 씁니다.", err)
+    return fetch_models(config, night)
 
 
 def plan(slot: Slot, forecast: Forecast) -> int:
@@ -211,6 +292,8 @@ class Controller:
                 raise
             LOG.warning("%s 앞서 받은 예보를 씁니다.", err)
             return Forecast(**self.store.data["forecast"])
+        if known:  # 동네예보에는 지난 시각이 없어 앞서 받은 것으로 채운다
+            forecast = Forecast({**self.store.data["forecast"]["temps"], **forecast.temps}, forecast.lows)
         self.store.set(night=night.isoformat(), forecast=asdict(forecast))
         if not known:
             text = describe(forecast, self.config, slot.start)
@@ -227,6 +310,8 @@ class Controller:
         minutes = plan(slot, forecast)
         until = slot.start + dt.timedelta(minutes=minutes)
         label = "예열 " if slot.preheat else f"{forecast.at(slot.start):g}℃ "
+        if KMA not in forecast.lows:
+            label = "(예비 예보) " + label
         if minutes == 0:
             return label + self.turn_off_early(slot, slot.start + LAG, "쉼")
         if until < slot.end:
@@ -432,15 +517,30 @@ def load_telegram() -> None:
 
 def cmd_forecast(config: Config) -> None:
     now = dt.datetime.now(KST)
-    print(describe(fetch_forecast(config, night_of(now)), config,
-                   dt.datetime.combine(night_of(now), dt.time(12), KST)))
+    print(describe(fetch_forecast(config, night_of(now)), config, now))
+
+
+def cmd_kma(config: Config) -> None:
+    key = unquote(getpass.getpass("기상청 단기예보 인증키 (화면에 안 보입니다): ").strip())
+    if not key:
+        sys.exit("입력이 없습니다.")
+    path = data_dir() / "kma.key"
+    path.touch(mode=0o600)
+    path.write_text(key)
+    now = dt.datetime.now(KST)
+    night = night_of(now + dt.timedelta(hours=3))  # 아침 9시가 넘었으면 다음 밤
+    try:
+        forecast = fetch_kma(config, night, key, now)
+    except NavienError as err:
+        sys.exit(f"저장했습니다. 그런데 {err}\n새 인증키는 조금 뒤에 되기도 합니다. 그동안은 예비 예보로 돕니다.")
+    print("저장했고 잘 받아집니다.\n" + describe(forecast, config, max(now, dt.datetime.combine(night, dt.time(12), KST))))
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     command = sys.argv[1] if len(sys.argv) == 2 else ""
-    if command not in ("setup", "status", "test", "forecast", "notify", "run"):
-        sys.exit("사용법: heating.py setup | status | test | forecast | notify | run")
+    if command not in ("setup", "kma", "status", "test", "forecast", "notify", "run"):
+        sys.exit("사용법: heating.py setup | kma | status | test | forecast | notify | run")
     load_telegram()
     try:
         if command == "setup":
@@ -454,6 +554,8 @@ def main() -> None:
             return print("보냈습니다." if notify("알림이 연결됐습니다. 밤에는 계획, 아침에는 결과를 보내 드립니다.")
                          else "보내지 못했습니다.")
         config = Config(json.loads((data_dir() / "config.json").read_text()))
+        if command == "kma":
+            return cmd_kma(config)
         if command == "forecast":
             return cmd_forecast(config)
         account = load_account()

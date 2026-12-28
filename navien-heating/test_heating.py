@@ -4,14 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from heating import KST, MODELS, Config, Controller, Forecast, Store, night_of, parse_forecast, run_minutes
+from heating import (KMA, KST, MODELS, Config, Controller, Forecast, Store, kma_bases, kma_grid, night_of, parse_kma,
+                     parse_models, run_minutes)
 from navien import AuthError, Boiler, NavienError, State, build_request, parse_login, signed_path
 
 def forecast(night, temp):
     """`temp` 가 숫자면 밤새 같은 기온, 함수면 21시부터 흐른 시간 → 기온."""
     first = dt.datetime.combine(night, dt.time(21))
     get = temp if callable(temp) else lambda _: temp
-    return Forecast({f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}": get(n) for n in range(13)}, {"한국": get(12)})
+    return Forecast({f"{first + dt.timedelta(hours=n):%Y-%m-%dT%H:%M}": get(n) for n in range(13)}, {KMA: get(12)})
 
 
 DEVICE = {"deviceId": "A1B2C3D4E5F60020", "modelCode": "20", "serviceCode": 100,
@@ -258,11 +259,20 @@ class ControllerTest(unittest.TestCase):
             c.step()
         self.assertEqual(c.store.data["done"][:16], "2027-01-11T03:00")
         self.assertEqual(len(self.told), 2)  # 밤 계획 + 아침 결과
-        self.assertEqual(self.told[0].splitlines()[:4], ["오늘 밤 예상 최저 -1℃ (한국 -1)", "· 20:00 예열 → 40분",
+        self.assertEqual(self.told[0].splitlines()[:4], ["오늘 밤 예상 최저 -1℃ (기상청 동네예보 -1)", "· 20:00 예열 → 40분",
                                                          "· 00:10 -1℃ → 15분", "· 03:00 -1℃ → 15분"])
         self.assertEqual(self.told[1].splitlines(), ["밤사이 결과: 문제 없음", "· 20:00 예열 40분 (앱 예약)",
                                                      "· 00:10 -1℃ 15분", "· 03:00 -1℃ 15분"])
         self.assertGreaterEqual(house.time.strftime("%H:%M"), "03:25")
+
+    def test_fallback_is_marked_and_past_hours_are_kept(self):
+        house, c = self.make(-1, at="2027-01-10T19:00")
+        c.step()
+        late = {f"2027-01-11T0{h}:00": -7.0 for h in range(10)}
+        c._get_forecast = lambda *_: Forecast(late, {"유럽": -7.0})
+        c.step()
+        self.assertEqual(c.store.data["forecast"]["temps"]["2027-01-10T21:00"], -1)
+        self.assertEqual(c.store.data["results"]["lines"][-1], ["00:10", "(예비 예보) -7℃ 20분"])
 
     def test_upgrade_in_the_middle_of_a_night(self):
         house, c = self.make(-1, at="2027-01-11T00:05")
@@ -309,13 +319,33 @@ class PureTest(unittest.TestCase):
         for model, temp in zip(MODELS, (-9.0, -4.0, -3.0, -5.0)):
             hourly[f"temperature_2m_{model}"] = [-30.0] * 21 + [temp] * 13 + [-30.0] * 14  # 그 밤 밖은 안 본다
         hourly["temperature_2m_kma_seamless"][25] = -11.0
-        f = parse_forecast({"hourly": hourly}, start.date())
+        f = parse_models({"hourly": hourly}, start.date())
         self.assertEqual((f.low, f.lows["한국"], len(f.temps)), (-4.5, -11.0, 13))
-        hourly["temperature_2m_gfs_seamless"][30] = None  # 빠진 값이 있는 기관은 뺀다
-        f = parse_forecast({"hourly": hourly}, start.date())
-        self.assertEqual((f.low, list(f.lows)), (-5.0, ["한국", "유럽", "영국"]))
+        hourly["temperature_2m_kma_seamless"][30:] = [None] * 18  # 빠진 시각은 나머지 기관으로 정한다
+        f = parse_models({"hourly": hourly}, start.date())
+        self.assertEqual((f.temps["2027-01-11T05:00"], f.temps["2027-01-11T06:00"]), (-4.5, -4.0))
+        self.assertEqual(f.lows["한국"], -11.0)
         with self.assertRaises(ValueError):
-            parse_forecast({"hourly": {"time": times}}, start.date())
+            parse_models({"hourly": {"time": times}}, start.date())
+
+    def test_kma(self):
+        self.assertEqual(kma_grid(37.5665, 126.978), (60, 127))  # 기상청 표의 서울
+        at = lambda text: dt.datetime.fromisoformat("2027-01-" + text).replace(tzinfo=KST)
+        for now, base in (("10T21:30", "10T20:00"), ("11T00:10", "10T23:00"), ("11T02:05", "10T23:00"),
+                          ("11T02:10", "11T02:00"), ("11T01:20", "10T23:00"), ("11T06:00", "11T05:00")):
+            self.assertEqual(kma_bases(at(now))[0], at(base), now)
+        item = lambda h: {"category": "TMP", "fcstDate": f"202701{10 + h // 24}", "fcstTime": f"{h % 24:02}00",
+                          "fcstValue": str(-(h % 24))}
+        body = lambda first, code="00": {"response": {"header": {"resultCode": code}, "body": {"items": {"item": [
+            {"category": "SKY", "fcstDate": "20270111", "fcstTime": "0000", "fcstValue": "1"},
+            *map(item, range(first, 40))]}}}}
+        night = dt.date(2027, 1, 10)
+        f = parse_kma(body(24), night, at("11T00:10"))
+        self.assertEqual((min(f.temps), max(f.temps), f.low), ("2027-01-11T00:00", "2027-01-11T09:00", -9))
+        self.assertEqual(f.at(at("11T07:10")), -7.2)
+        for payload in (body(26), body(24, "03")):  # 지금 시각이 없음 · 자료 없음
+            with self.assertRaises(ValueError):
+                parse_kma(payload, night, at("11T00:10"))
 
     def test_between_hours(self):
         f = forecast(dt.date(2027, 1, 10), lambda n: -n)
