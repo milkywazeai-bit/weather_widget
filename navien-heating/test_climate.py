@@ -32,7 +32,7 @@ class Cloud:
             raise Rejected("401")
         if path == "/v1/devices":
             return {"items": [{"deviceId": "d1", "label": "안방 에어컨"}, {"deviceId": "d2", "label": "TV"}]}
-        if path == "/v1/apps":
+        if path == "/v1/smartapps":
             self.apps += 1
             assert kw["json"]["oauth"]["redirectUris"] == [BACK]
             return {"app": {}, "oauthClientId": "cid", "oauthClientSecret": "sec"}

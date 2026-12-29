@@ -84,10 +84,10 @@ class SmartThings:
             raise SmartThingsError(f"'{label}' 기기가 {len(same)}개입니다. 보이는 기기: {names or '없음'}")
         self.store.set(device=same[0]["deviceId"], access=token, refresh=None, expires=None, told=False)
         if self.store.data.get("redirect") != redirect or not self.store.data.get("client_id"):
-            made = self._call("POST", "/v1/apps", json={
+            made = self._call("POST", "/v1/smartapps", json={
                 "appName": f"room-log-{secrets.token_hex(6)}", "displayName": "room log",
                 "description": "room temperature log", "singleInstance": True, "appType": "API_ONLY",
-                "classifications": ["CONNECTED_SERVICE"], "apiOnly": {},
+                "classifications": ["CONNECTED_SERVICE"], "apiOnly": {}, "principalType": "LOCATION",
                 "oauth": {"clientName": "room log", "scope": [SCOPE], "redirectUris": [redirect]},
             }, **auth)
             self.store.set(client_id=made["oauthClientId"], client_secret=made["oauthClientSecret"], redirect=redirect)
@@ -259,6 +259,7 @@ def cmd_connect(config: dict) -> None:
     else:
         text = ("안방 온도 기록을 시작했습니다. 지금 연결은 하루만 됩니다.\n"
                 "계속 기록하려면 아래 링크를 눌러 삼성 계정으로 로그인하고 허용해 주세요.\n" + link)
+    LOG.info("%s", text.split("https://")[0].strip())  # 링크는 남기지 않는다
     print(text)
     if not sys.stdin.isatty():
         notify(text)
