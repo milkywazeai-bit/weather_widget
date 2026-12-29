@@ -33,4 +33,11 @@
 `TELEGRAM_CHAT_ID=` 를 넣으면 밤 계획, 아침 결과, 실패를 텔레그램으로 보냅니다. 없으면 기록에만
 남습니다. `sudo navien-heating notify` 로 시험합니다.
 
+## 방 온도 기록 (선택)
+
+`config.json` 에 `room_device`(스마트싱스 기기 이름)와 `room_redirect`(이 서버로 오는 https 주소,
+`127.0.0.1:8099` 로 넘겨야 함)를 적으면 `climate.py` 가 그 기기의 온도·습도를 10분마다 `room.csv` 에
+적습니다. 읽기만 하고 난방 시간에는 쓰지 않습니다. 스마트싱스 개인 토큰을 `climate.py connect` 에 넣고,
+받은 링크에서 허용하면 그 뒤로는 스스로 갱신합니다.
+
 테스트: `python3 -m unittest`

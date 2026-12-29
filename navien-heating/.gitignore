@@ -5,3 +5,5 @@ state.json
 *.tmp
 .venv/
 __pycache__/
+smartthings.json
+room.csv
