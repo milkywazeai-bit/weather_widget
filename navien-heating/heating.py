@@ -520,20 +520,28 @@ def cmd_forecast(config: Config) -> None:
     print(describe(fetch_forecast(config, night_of(now)), config, now))
 
 
+def save_key(path: Path, key: str) -> None:
+    path.touch(mode=0o600)
+    path.write_text(key)
+
+
 def cmd_kma(config: Config) -> None:
     key = unquote(getpass.getpass("기상청 단기예보 인증키 (화면에 안 보입니다): ").strip())
     if not key:
         sys.exit("입력이 없습니다.")
     path = data_dir() / "kma.key"
-    path.touch(mode=0o600)
-    path.write_text(key)
     now = dt.datetime.now(KST)
     night = night_of(now + dt.timedelta(hours=3))  # 아침 9시가 넘었으면 다음 밤
     try:
         forecast = fetch_kma(config, night, key, now)
     except NavienError as err:
-        text = f"인증키를 저장했습니다. 그런데 {err}\n새 인증키는 조금 뒤에 되기도 합니다. 그동안은 예비 예보로 돕니다."
+        if path.exists():  # 되던 키를 안 되는 키로 덮어쓰지 않는다
+            text = f"새 인증키가 안 되어 쓰던 키를 그대로 둡니다. {err}"
+        else:
+            save_key(path, key)
+            text = f"인증키를 저장했습니다. 그런데 {err}\n새 인증키는 조금 뒤에 되기도 합니다. 그동안은 예비 예보로 돕니다."
     else:
+        save_key(path, key)
         text = "인증키를 저장했고 예보가 잘 받아집니다.\n" + describe(
             forecast, config, max(now, dt.datetime.combine(night, dt.time(12), KST)))
     print(text)

@@ -3,8 +3,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from heating import (KMA, KST, MODELS, Config, Controller, Forecast, Store, kma_bases, kma_grid, night_of, parse_kma,
+from heating import (KMA, KST, MODELS, Config, Controller, Forecast, Store, cmd_kma, kma_bases, kma_grid, night_of, parse_kma,
                      parse_models, run_minutes)
 from navien import AuthError, Boiler, NavienError, State, build_request, parse_login, signed_path
 
@@ -346,6 +347,17 @@ class PureTest(unittest.TestCase):
         for payload in (body(26), body(24, "03")):  # 지금 시각이 없음 · 자료 없음
             with self.assertRaises(ValueError):
                 parse_kma(payload, night, at("11T00:10"))
+
+    def test_bad_key_does_not_replace_a_working_one(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"HEATING_DIR": tmp}), \
+                patch("heating.notify"), patch("builtins.print"):
+            path = Path(tmp) / "kma.key"
+            for key, works, kept in (("a", False, "a"), ("b", True, "b"), ("c", False, "b")):
+                with patch("getpass.getpass", return_value=key), patch("heating.fetch_kma") as fetch:
+                    fetch.side_effect = None if works else NavienError("HTTP 403")
+                    fetch.return_value = forecast(night_of(dt.datetime.now(KST) + dt.timedelta(hours=3)), -1)
+                    cmd_kma(Config({"latitude": 0, "longitude": 0, "slots": []}))
+                self.assertEqual(path.read_text(), kept)
 
     def test_between_hours(self):
         f = forecast(dt.date(2027, 1, 10), lambda n: -n)
