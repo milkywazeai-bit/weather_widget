@@ -41,6 +41,8 @@ if grep -q '"room_device"' "$DEST/config.json"; then
       "/etc/systemd/system/$SVC.service" > /etc/systemd/system/room-climate.service
   systemctl daemon-reload
   systemctl enable -q room-climate && systemctl restart room-climate
+elif [ -f /etc/systemd/system/room-climate.service ]; then
+  systemctl disable -q --now room-climate; rm -f /etc/systemd/system/room-climate.service
 fi
 cat > "/usr/local/bin/$SVC" <<CMD
 #!/bin/bash

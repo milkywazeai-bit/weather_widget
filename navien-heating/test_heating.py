@@ -307,7 +307,7 @@ class ControllerTest(unittest.TestCase):
 
 class PureTest(unittest.TestCase):
     def test_bands(self):
-        for low, minutes in ((5, 0), (0, 0), (-0.1, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
+        for low, minutes in ((5, 0), (3, 0), (2.9, 10), (0, 10), (-0.1, 15), (-5, 15), (-5.1, 20), (-10, 20), (-10.1, 25)):
             self.assertEqual(run_minutes(low), minutes, low)
 
     def test_night(self):
